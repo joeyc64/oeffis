@@ -57,7 +57,7 @@ const CONFIG = {
   // (bzw. innerhalb der Toleranz). Die naechste Stufe entscheidet nur noch zwischen diesen.
   // Reihenfolge aendern = Zeilen tauschen. Zeiten werden nie veraendert.
   ranking: [
-    { rule: "zeitfenster", minutes: 10 },  // hoechstens 10 Min. spaeter am Ziel als die schnellste
+    { rule: "zeitfenster", minutes: 15 },  // hoechstens 15 Min. spaeter am Ziel als die schnellste
     { rule: "meiden" },                    // ziel-spezifisch gemiedene Verkehrsmittel (returnAvoid/outAvoid)
     { rule: "abendsKeinBus" },             // spaetabends kein Bus, wenn es eine Alternative gibt
     { rule: "sbahnNurNotfalls" },          // S-Bahn/Regionalzug nur, wenn es nicht anders geht
