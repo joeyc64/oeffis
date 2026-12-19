@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Test</title></head>
+<body><pre id="out">rechne…</pre>
+<script src="config.js"></script>
+<script src="router.js"></script>
+<script>
+(async () => {
+  const out = document.getElementById("out");
+  const data = await (await fetch("data/timetable.json")).json();
+  const r = new Router(data), pl = new Planner(r, CONFIG);
+  const D = (id) => CONFIG.destinations.find((d) => d.id === id);
+  const show = (j) => {
+    const parts = j.legs.map((l) => l.type === "ride"
+      ? `${l.line} ${fmt(l.dep)} ${l.from} → ${l.to} ${fmt(l.arr)}`
+      : l.type === "access" ? `${l.min}' zu Fuß → ${l.to}`
+      : l.type === "walk" ? `${l.min}' Fußweg → ${l.to}` : `${l.min}' zu Fuß`);
+    return `los ${fmt(j.leave)} an ${fmt(j.arrive)} (${j.arrive - j.leave}', ${j.transfers}× um, Geh ${j.f.walk}')  ` + parts.join(" · ");
+  };
+  const cases = [
+    ["Di 12.1. 08:30", new Date(2027,0,12), 8*60+30, "hin", "odeon"],
+    ["Di 12.1. 14:00", new Date(2027,0,12), 14*60, "hin", "odeon"],
+    ["Sa 16.1. 19:00", new Date(2027,0,16), 19*60, "hin", "oper"],
+    ["Di 12.1. 22:30 zurück", new Date(2027,0,12), 22*60+30, "zurück", "odeon"],
+    ["Di 12.1. 10:00", new Date(2027,0,12), 10*60, "hin", "ost"],
+    ["Fr 15.1. 18:15", new Date(2027,0,15), 18*60+15, "hin", "sap"],
+    ["Fr 15.1. 22:15 zurück", new Date(2027,0,15), 22*60+15, "zurück", "sap"],
+    ["So 17.1. 23:30 zurück", new Date(2027,0,17), 23*60+30, "zurück", "backstage"],
+    ["Sa 19.12. 11:25 zurück", new Date(2026,11,19), 11*60+25, "zurück", "odeon"],
+    ["So 20.12. 15:00", new Date(2026,11,20), 15*60, "hin", "hdk"],
+    ["Mo 21.12. 17:30", new Date(2026,11,21), 17*60+30, "hin", "werk"],
+  ];
+  let txt = "";
+  for (const [label, date, t, dir, id] of cases) {
+    const dest = D(id);
+    const [from, to] = dir === "hin" ? [CONFIG.home.stops, dest.stops] : [dest.stops, CONFIG.home.stops];
+    const t0 = performance.now();
+    const opts = pl.options({ date, t, from, to, window: 45, avoid: dir === "hin" ? [] : dest.returnAvoid || [] });
+    const rec = pl.recommend(opts, t);
+    txt += `\n=== ${label}: ${dir === "hin" ? "Zuhause → " + dest.label : dest.label + " → Zuhause"}  (${Math.round(performance.now()-t0)} ms)\n`;
+    for (const j of opts) txt += (j === rec ? "★ " : "  ") + show(j) + (j === rec ? "   → " + j.why : "") + "\n";
+  }
+  out.textContent = txt;
+})().catch((e) => { document.getElementById("out").textContent = e.stack; });
+</script></body></html>

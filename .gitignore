@@ -1,0 +1,5 @@
+data/raw/
+data/net.pkl
+.DS_Store
+.claude/
+__pycache__/

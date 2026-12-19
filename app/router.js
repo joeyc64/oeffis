@@ -1,0 +1,454 @@
+// Verbindungsrechner (RAPTOR) auf dem kompakten MVV-Fahrplan.
+// Zeiten intern in Minuten seit Mitternacht des Abfragetags.
+
+class Router {
+  constructor(data) {
+    this.d = data;
+    this.start = new Date(data.start + "T00:00:00");
+    this.byName = new Map();
+    data.stations.forEach((s, i) => {
+      if (!this.byName.has(s[0])) this.byName.set(s[0], []);
+      this.byName.get(s[0]).push(i);
+    });
+    // Station -> [ [musterIndex, position], ... ]
+    this.stPat = data.stations.map(() => []);
+    data.patterns.forEach((p, pi) => p.s.forEach((st, pos) => this.stPat[st].push([pi, pos])));
+    this.foot = data.stations.map(() => []);
+    for (const [a, b, m] of data.foot) { this.foot[a].push([b, m]); this.foot[b].push([a, m]); }
+    this.cache = new Map();
+  }
+
+  // ---- Haltestellensuche ----
+  static norm(s) {
+    return s.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+      .replace(/[^a-z0-9]+/g, " ").trim();
+  }
+
+  stopList() {
+    if (this._stops) return this._stops;
+    const m = new Map();
+    this.d.stations.forEach((st, i) => {
+      if (!this.stPat[i].length || m.has(st[0])) return;
+      m.set(st[0], { name: st[0], n: Router.norm(st[0]), lat: st[1], lon: st[2] });
+    });
+    return (this._stops = [...m.values()]);
+  }
+
+  searchStops(q, limit = 8) {
+    const toks = Router.norm(q).split(" ").filter(Boolean);
+    if (!toks.length) return [];
+    const res = [];
+    for (const s of this.stopList()) {
+      if (!toks.every((t) => s.n.includes(t))) continue;
+      const rank = s.n.startsWith(toks[0]) ? 0 : (" " + s.n).includes(" " + toks[0]) ? 1 : 2;
+      res.push([rank, s.name.length, s]);
+    }
+    res.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return res.slice(0, limit).map((r) => r[2]);
+  }
+
+  stopInfo(name) { return this.stopList().find((s) => s.name === name); }
+
+  // Haltestellen (mit Abfahrten) im Umkreis, je Name die naechste, mit geschaetztem Fussweg
+  nearby(lat, lon, radius) {
+    const best = new Map();
+    const k = Math.cos((lat * Math.PI) / 180);
+    this.d.stations.forEach((st, i) => {
+      if (!this.stPat[i].length) return;
+      const d = Math.hypot((st[2] - lon) * 111320 * k, (st[1] - lat) * 110540);
+      if (d <= radius && (!best.has(st[0]) || d < best.get(st[0]))) best.set(st[0], d);
+    });
+    return [...best].map(([name, d]) => ({ name, dist: Math.round(d), walk: Math.max(1, Math.ceil((d * 1.3) / 75)) }))
+      .sort((a, b) => a.dist - b.dist);
+  }
+
+  // Bussteig/Gleis: {lat, lon, label}; label nur bei U-/S-Bahn-Gleisen ("Gleis 2")
+  platform(i) {
+    const pl = i == null || !this.d.platforms ? null : this.d.platforms[i];
+    if (!pl) return null;
+    const m = /(Gleis|Bushalt)\s*\d+/.exec(pl[2] || "");
+    return { lat: pl[0], lon: pl[1], label: m ? m[0] : "" };
+  }
+
+  // Ausgang/Zugang einer U-/S-Bahn-Station: Kandidaten im Umkreis des Bahnsteigs,
+  // gewaehlt wird der, der dem Ziel an der Oberflaeche (z.B. Anschluss-Bussteig) am naechsten liegt
+  exitFor(platform, target, radius = 250) {
+    if (!platform || !target || !this.d.exits) return null;
+    const k = Math.cos((platform.lat * Math.PI) / 180);
+    const dist = (a, b) => Math.hypot((a.lon - b.lon) * 111320 * k, (a.lat - b.lat) * 110540);
+    let best = null;
+    for (const [lat, lon, street] of this.d.exits) {
+      const e = { lat, lon, street };
+      if (dist(e, platform) > radius) continue;
+      const d = dist(e, target);
+      if (!best || d < best.dist) best = { ...e, dist: Math.round(d) };
+    }
+    return best;
+  }
+
+  stationsNamed(name) {
+    const r = this.byName.get(name);
+    if (!r) throw new Error("Haltestelle nicht im Fahrplan: " + name);
+    return r;
+  }
+
+  dayIndex(date) {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    return Math.round((d - this.start) / 86400000);
+  }
+
+  coversDate(date) {
+    const i = this.dayIndex(date);
+    return i >= 1 && i < this.d.days;
+  }
+
+  // aktive Fahrten je Muster fuer einen Tag (inkl. Nachlaeufer vom Vortag)
+  tripsFor(di) {
+    if (this.cache.has(di)) return this.cache.get(di);
+    const sv = this.d.services;
+    const res = this.d.patterns.map((p) => {
+      const out = [];
+      for (const [t0, pi, si] of p.t) {
+        if (di - 1 >= 0 && sv[si][di - 1] === "1" && t0 + p.p[pi][p.p[pi].length - 1] >= 1440)
+          out.push([t0 - 1440, pi]);
+      }
+      for (const [t0, pi, si] of p.t) if (sv[si][di] === "1") out.push([t0, pi]);
+      out.sort((a, b) => a[0] - b[0]);
+      return out;
+    });
+    if (this.cache.size > 4) this.cache.clear();
+    this.cache.set(di, res);
+    return res;
+  }
+
+  // origins/targets: [{st, walk, name}], t: Minuten, allow(mode) -> bool
+  search({ date, t, origins, targets, allow = () => true, maxRounds = 5, changeTime = 3 }) {
+    const di = this.dayIndex(date);
+    const trips = this.tripsFor(di);
+    const P = this.d.patterns, N = this.d.stations.length;
+    const best = new Float64Array(N).fill(Infinity);
+    let prev = new Array(N).fill(null);
+    for (const o of origins) {
+      const arr = t + o.walk;
+      if (arr < best[o.st]) {
+        best[o.st] = arr;
+        prev[o.st] = { kind: "access", st: o.st, arr, walk: o.walk, place: o.name };
+      }
+    }
+    let marked = new Set(origins.map((o) => o.st));
+    const targetBest = () => {
+      let b = Infinity;
+      for (const tg of targets) b = Math.min(b, best[tg.st] + tg.walk);
+      return b;
+    };
+    const results = [];
+    let lastArr = Infinity;
+    for (let k = 1; k <= maxRounds && marked.size; k++) {
+      const cur = prev.slice();
+      const Q = new Map();
+      for (const st of marked) for (const [pi, pos] of this.stPat[st]) {
+        if (!allow(P[pi].m)) continue;
+        const q = Q.get(pi);
+        if (q === undefined || pos < q) Q.set(pi, pos);
+      }
+      const newMarked = new Set();
+      const bound = () => targetBest();
+      for (const [pi, startPos] of Q) {
+        const p = P[pi], tr = trips[pi];
+        if (!tr.length) continue;
+        let trip = null, board = null;
+        for (let pos = startPos; pos < p.s.length; pos++) {
+          const st = p.s[pos];
+          if (trip) {
+            const arr = trip[0] + p.p[trip[1]][2 * pos];
+            if (arr < best[st] && arr < bound()) {
+              best[st] = arr;
+              cur[st] = { kind: "ride", st, arr, pat: pi, trip, from: board.pos, to: pos, prev: board.label };
+              newMarked.add(st);
+            }
+          }
+          const lab = prev[st];
+          if (lab && pos < p.s.length - 1) {
+            const ready = lab.arr + (lab.kind === "ride" ? changeTime : 0);
+            const curDep = trip ? trip[0] + p.p[trip[1]][2 * pos + 1] : Infinity;
+            if (ready < curDep) {
+              const cand = this.earliest(tr, p, pos, ready);
+              if (cand && cand[0] + p.p[cand[1]][2 * pos + 1] < curDep) {
+                trip = cand; board = { pos, label: lab };
+              }
+            }
+          }
+        }
+      }
+      // Fusswege nur direkt nach einer Fahrt (genau ein Fussweg, keine Fussweg-Ketten).
+      // Die Fahrt-Eintraege vorher festhalten, weil cur[] beim Anhaengen ueberschrieben wird.
+      const rideLabels = [...newMarked].map((st) => cur[st]).filter((l) => l.kind === "ride");
+      for (const lab of rideLabels) {
+        const st = lab.st;
+        for (const [nb, m] of this.foot[st]) {
+          const arr = lab.arr + m;
+          if (arr < best[nb]) {
+            best[nb] = arr;
+            cur[nb] = { kind: "walk", st: nb, arr, walk: m, prev: lab };
+            newMarked.add(nb);
+          }
+        }
+      }
+      prev = cur;
+      marked = newMarked;
+      // Ergebnis dieser Runde (k Fahrten)
+      let bt = null, ba = Infinity;
+      for (const tg of targets) {
+        const lab = prev[tg.st];
+        if (lab && lab.kind !== "access" && lab.arr + tg.walk < ba) { ba = lab.arr + tg.walk; bt = tg; }
+      }
+      if (bt && ba < lastArr) {
+        lastArr = ba;
+        results.push(this.build(prev[bt.st], bt));
+      }
+    }
+    return results;
+  }
+
+  // Takt und naechste Abfahrten derselben Linie, die ebenfalls bis zur Ausstiegshaltestelle faehrt
+  followUps(date, leg, n = 2) {
+    const trips = this.tripsFor(this.dayIndex(date));
+    const deps = new Set();
+    this.d.patterns.forEach((p, pi) => {
+      if (p.n !== leg.line) return;
+      const i = p.s.indexOf(leg.fromSt);
+      if (i < 0 || p.s.indexOf(leg.toSt, i + 1) < 0) return;
+      for (const [t0, prof] of trips[pi]) deps.add(t0 + p.p[prof][2 * i + 1]);
+    });
+    const all = [...deps].sort((a, b) => a - b);
+    const next = all.filter((d) => d > leg.dep).slice(0, n);
+    const near = all.filter((d) => d >= leg.dep - 60 && d <= leg.dep + 90);
+    const gaps = near.slice(1).map((d, i) => d - near[i]).sort((a, b) => a - b);
+    const every = gaps.length ? gaps[gaps.length >> 1] : null;
+    return { next, every };
+  }
+
+  earliest(tr, p, pos, t) {
+    // erste Fahrt mit Abfahrt an pos >= t
+    let lo = 0, hi = tr.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (tr[mid][0] + 240 < t) lo = mid + 1; else hi = mid; }
+    let bestTrip = null, bestDep = Infinity;
+    for (let i = lo; i < tr.length; i++) {
+      if (tr[i][0] > bestDep) break;
+      const dep = tr[i][0] + p.p[tr[i][1]][2 * pos + 1];
+      if (dep >= t && dep < bestDep) { bestDep = dep; bestTrip = tr[i]; }
+    }
+    return bestTrip;
+  }
+
+  build(label, target) {
+    const S = this.d.stations, P = this.d.patterns;
+    const legs = [];
+    let l = label;
+    while (l) {
+      if (l.kind === "ride") {
+        const p = P[l.pat];
+        legs.push({
+          type: "ride", line: p.n, mode: p.m, headsign: p.h,
+          from: S[p.s[l.from]][0], to: S[p.s[l.to]][0],
+          dep: l.trip[0] + p.p[l.trip[1]][2 * l.from + 1],
+          arr: l.trip[0] + p.p[l.trip[1]][2 * l.to],
+          stops: l.to - l.from, fromSt: p.s[l.from], toSt: p.s[l.to], startsHere: l.from === 0,
+          board: this.platform(p.qd && p.qd[l.from]), alight: this.platform(p.qa && p.qa[l.to]),
+        });
+      } else if (l.kind === "walk") {
+        legs.push({ type: "walk", to: S[l.st][0], from: S[l.prev.st][0], min: l.walk });
+      } else {
+        legs.push({ type: "access", place: l.place, to: S[l.st][0], min: l.walk });
+      }
+      l = l.prev;
+    }
+    legs.reverse();
+    legs.push({ type: "egress", from: S[target.st][0], place: target.name, min: target.walk });
+    const rides = legs.filter((x) => x.type === "ride");
+    const access = legs[0];
+    // Fussweg vor der ersten Fahrt ruckwaerts rechnen: so spaet wie moeglich losgehen
+    let walkBefore = 0;
+    for (const x of legs) { if (x.type === "ride") break; walkBefore += x.min; }
+    const leave = rides[0].dep - walkBefore;
+    // Ankunft: Ankunft an der letzten Haltestelle (inkl. Fusswegen nach der letzten Fahrt) + Weg zum Ziel
+    const arrive = label.arr + target.walk;
+    const walkTotal = legs.filter((x) => x.type !== "ride").reduce((a, x) => a + x.min, 0);
+    return { legs, rides, leave, arrive, transfers: rides.length - 1, walkTotal,
+             key: rides.map((r) => r.line + "@" + r.dep).join("|") };
+  }
+}
+
+// Mehrere Suchen kombinieren und nach euren Regeln bewerten
+class Planner {
+  constructor(router, config) { this.r = router; this.c = config; }
+
+  resolve(list, nameKey = "name") {
+    const out = [];
+    for (const s of list) for (const st of this.r.stationsNamed(s.name)) out.push({ st, walk: s.walk, name: s.name });
+    return out;
+  }
+
+  isLate(min) {
+    const m = ((min % 1440) + 1440) % 1440;
+    return m >= this.c.rules.lateFrom || m < this.c.rules.lateUntil;
+  }
+
+  // ---- Merkmale einer Verbindung (echte Werte, keine Zuschlaege) ----
+  features(j, avoid = []) {
+    const R = this.c.rules;
+    const f = { avoid: 0, busLate: 0, sbahn: 0, transfers: j.transfers, walk: j.walkTotal,
+                xferWalk: 0, risky: 0, outdoor: 0, xfers: [] };
+    for (const r of j.rides) {
+      if (avoid.includes(r.mode)) f.avoid++;
+      if (r.mode === "bus" && this.isLate(r.dep)) f.busLate++;
+      if (r.mode === "sbahn" || r.mode === "zug") f.sbahn++;
+    }
+    // Umstiege: Laufweg-Art, Puffer, Wartezeit im Freien
+    let prev = null, walkBetween = 0;
+    for (const l of j.legs) {
+      if (l.type === "walk") walkBetween += l.min;
+      if (l.type !== "ride") continue;
+      if (prev) {
+        const same = prev.alight && l.board && prev.alight.lat === l.board.lat && prev.alight.lon === l.board.lon;
+        const kind = walkBetween > 0 ? 2 : same ? 0 : 1;   // 0 gleicher Steig, 1 gleiche Station, 2 Fussweg
+        const wait = l.dep - prev.arr - walkBetween;
+        const U = R.unreliability;
+        const level = (U[prev.mode] ?? 2) + (U[l.mode] ?? 2);           // 0 (U->U) .. 4 (Bus->Bus)
+        const need = R.safeBuffer[Math.min(level, R.safeBuffer.length - 1)];
+        const risky = wait < need;
+        const outdoor = l.mode === "bus" || l.mode === "tram" ? wait : 0;
+        f.xferWalk += kind; f.risky += risky ? level : 0; f.outdoor += outdoor;
+        f.xfers.push({ at: l.from, kind, wait, level, need, risky, outdoor, fromMode: prev.mode });
+      }
+      prev = l; walkBetween = 0;
+    }
+    return f;
+  }
+
+  // ---- Alle sinnvollen Verbindungen mit Losgehen ab t in einem Zeitfenster ----
+  options({ date, t, from, to, window = 60, avoid = [] }) {
+    const origins = this.resolve(from), targets = this.resolve(to);
+    const MODE = { tram: "Tram", bus: "Bus", ubahn: "U-Bahn", sbahn: "S-Bahn", zug: "Zug" };
+    this._avoidName = avoid.map((m) => MODE[m] || m).join("/");
+    // Suchen mit verschiedenen ausgeschlossenen Verkehrsmitteln, damit auch
+    // langsamere, aber angenehmere Alternativen gefunden werden
+    const variants = [];
+    for (const ex of [[], ["bus"], ["sbahn"], ["bus", "sbahn"], ["tram"], ["tram", "bus"], ["tram", "sbahn"]])
+      variants.push((m) => !ex.includes(m === "zug" ? "sbahn" : m));
+    // Zusaetzlich nur mit nahen Haltestellen suchen: sonst verdraengt ein langer Fussweg
+    // zum selben Zug (z.B. 20 Min. zum Boehmerwaldplatz) die Variante mit Zubringerbus
+    const maxW = this.c.rules.shortWalk;
+    const ends = [[origins, targets]];
+    const so = origins.filter((o) => o.walk <= maxW), st = targets.filter((x) => x.walk <= maxW);
+    if (so.length && st.length && (so.length < origins.length || st.length < targets.length)) ends.push([so, st]);
+    const seen = new Map();
+    for (const [origins, targets] of ends) for (const allow of variants) {
+      let tt = t, guard = 0;
+      while (tt <= t + window && guard++ < 40) {
+        const res = this.r.search({ date, t: tt, origins, targets, allow,
+          maxRounds: this.c.rules.maxTransfers + 1, changeTime: this.c.rules.changeTime });
+        if (!res.length) break;
+        let nextT = Infinity;
+        for (const j of res) {
+          if (j.leave >= t && !seen.has(j.key)) { j.f = this.features(j, avoid); seen.set(j.key, j); }
+          nextT = Math.min(nextT, j.leave + 1);
+        }
+        tt = Math.max(tt + 1, nextT);
+      }
+    }
+    let all = [...seen.values()].filter((j) => j.leave <= t + window);
+    // Verbindungen entfernen, die in allem gleich oder schlechter sind als eine andere
+    const K = ["avoid", "busLate", "sbahn", "transfers", "walk", "xferWalk", "risky", "outdoor"];
+    const noWorse = (b, a) => b.leave >= a.leave && b.arrive <= a.arrive && K.every((k) => b.f[k] <= a.f[k]);
+    const better = (b, a) => b.leave > a.leave || b.arrive < a.arrive || K.some((k) => b.f[k] < a.f[k]);
+    all = all.filter((a) => !all.some((b) => b !== a && noWorse(b, a) && better(b, a)));
+    all.sort((a, b) => a.leave - b.leave || a.arrive - b.arrive);
+    return all;
+  }
+
+  // "Ankunft bis": Verbindungen, die spaetestens zur Zeit t ankommen (Rueckschau 2 bzw. 4 Std.)
+  arriveBy({ date, t, from, to, avoid = [] }) {
+    for (const lb of [120, 240]) {
+      const opts = this.options({ date, t: t - lb, from, to, window: lb, avoid }).filter((j) => j.arrive <= t);
+      if (opts.length) return opts;
+    }
+    return [];
+  }
+
+  // ---- Sieb nach der Rangfolge aus CONFIG.ranking ----
+  // arriveMode: Zeitfenster und Schluss-Stufe beziehen sich aufs Losgehen statt auf die Ankunft
+  rank(pool, arriveMode = false) {
+    const R = this.c.rules;
+    let c = pool.slice();
+    const keep = (val, tol = 0) => { const b = Math.min(...c.map(val)); c = c.filter((j) => val(j) <= b + tol); };
+    for (const st of this.c.ranking) {
+      if (c.length <= 1) break;
+      switch (st.rule) {
+        case "zeitfenster":
+          if (arriveMode) { const l = Math.max(...c.map((j) => j.leave)); c = c.filter((j) => j.leave >= l - st.minutes); }
+          else { const a = Math.min(...c.map((j) => j.arrive)); c = c.filter((j) => j.arrive <= a + st.minutes); }
+          break;
+        case "meiden": keep((j) => j.f.avoid); break;
+        case "abendsKeinBus": keep((j) => j.f.busLate); break;
+        case "sbahnNurNotfalls": keep((j) => j.f.sbahn); break;
+        case "keinLangerFussweg": keep((j) => Math.max(0, j.f.walk - st.limit), st.tolerance || 0); break;
+        case "wenigerUmstiege": keep((j) => j.f.transfers); break;
+        case "wenigerGehen": keep((j) => j.f.walk, st.tolerance || 0); break;
+        case "bessereUmstiege":
+          keep((j) => j.f.xferWalk); keep((j) => j.f.risky); keep((j) => j.f.outdoor, R.outdoorWaitTolerance); break;
+        case "fruehesteAnkunft":
+          if (arriveMode) { keep((j) => -j.leave); keep((j) => j.arrive); }
+          else { keep((j) => j.arrive); keep((j) => -j.leave); }
+          break;
+      }
+    }
+    c.sort((a, b) => a.arrive - b.arrive || b.leave - a.leave);
+    return c[0] || null;
+  }
+
+  // Empfehlung "Abfahrt ab": aus den Verbindungen, mit denen man in den naechsten 20 Min. losgeht
+  recommend(opts, t, horizon = 20) {
+    const soon = opts.filter((j) => j.leave <= t + horizon);
+    const pool = soon.length ? soon : opts.slice(0, 3);
+    const rec = pool.length ? this.rank(pool) : null;
+    if (rec) rec.why = this.explain(rec, pool, false);
+    return rec;
+  }
+
+  // Empfehlung "Ankunft bis"
+  recommendArrive(opts) {
+    const rec = opts.length ? this.rank(opts, true) : null;
+    if (rec) rec.why = this.explain(rec, opts, true);
+    return rec;
+  }
+
+  // Begruendung: Vergleich mit der schnellsten (bzw. bei "Ankunft bis" der spaetesten) Verbindung
+  explain(rec, pool, arriveMode) {
+    const ref = pool.slice().sort(arriveMode
+      ? (a, b) => b.leave - a.leave || a.arrive - b.arrive
+      : (a, b) => a.arrive - b.arrive || b.leave - a.leave)[0];
+    if (!ref || ref === rec || (arriveMode ? ref.leave === rec.leave : ref.arrive === rec.arrive))
+      return arriveMode ? "So spät wie möglich los" : "Schnellste Verbindung";
+    const a = rec.f, b = ref.f, why = [];
+    if (a.avoid < b.avoid) why.push("meidet " + (this._avoidName || "volle Linien"));
+    if (a.busLate < b.busLate) why.push("abends ohne Bus");
+    if (a.sbahn < b.sbahn) why.push("ohne S-Bahn");
+    if (a.transfers < b.transfers) why.push(a.transfers === 0 ? "ohne Umstieg" : `${b.transfers - a.transfers}× weniger umsteigen`);
+    if (a.walk < b.walk - 1) why.push(`${b.walk - a.walk} Min. weniger zu Fuß`);
+    if (a.transfers === b.transfers) {   // Umstiegs-Qualitaet nur bei gleich vielen Umstiegen vergleichen
+      if (a.xferWalk < b.xferWalk) why.push("Umstieg ohne Laufweg");
+      if (a.risky < b.risky) why.push("sicherer Anschluss");
+      if (a.outdoor < b.outdoor - 1) why.push(`${b.outdoor - a.outdoor} Min. weniger im Freien warten`);
+    }
+    const diff = arriveMode ? `${ref.leave - rec.leave} Min. früher los` : `${rec.arrive - ref.arrive} Min. später als die schnellste`;
+    return (why.length ? why.join(", ") : "angenehmer") + " · " + diff;
+  }
+}
+
+function fmt(min) {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+}
+
+if (typeof module !== "undefined") module.exports = { Router, Planner, fmt };

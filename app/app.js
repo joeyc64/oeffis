@@ -1,0 +1,464 @@
+// Oberflaeche: Ziel waehlen -> Empfehlung + weitere Moeglichkeiten
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  // Zeitwahl: day = Tage ab heute, time = Minuten (null = jetzt), arrive = "Ankunft bis"
+  const state = { dir: "out", dest: null, day: 0, time: null, arrive: false };
+  let router, planner, data;
+
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  // ---- Zeitwahl ----
+  const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+  const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+  const roundUp = (m, step) => Math.ceil(m / step) * step;
+  const isNow = () => state.time == null && state.day === 0 && !state.arrive;
+
+  function nowParts() {
+    const date = addDays(today0(), state.day);
+    const t = state.time != null ? state.time : nowMin();
+    return { date, t, isNow: isNow(), arrive: state.arrive };
+  }
+
+  // Uhrzeit setzen; ueber Mitternacht hinaus oder deutlich in der Vergangenheit -> naechster Tag
+  function setTime(min) {
+    while (min >= 1440) { min -= 1440; state.day++; }
+    if (state.day === 0 && min < nowMin() - 60) state.day = 1;
+    state.time = min;
+  }
+
+  function dayLabel(i) {
+    if (i === 0) return "Heute";
+    if (i === 1) return "Morgen";
+    return addDays(today0(), i).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" });
+  }
+
+  function renderWhen() {
+    $("when-now").classList.toggle("on", isNow());
+    $("when-time-chip").classList.toggle("on", state.time != null);
+    $("when-time-label").textContent = state.time != null ? fmt(state.time) : "Uhrzeit";
+    const tv = state.time != null ? state.time : roundUp(nowMin(), 5) % 1440;
+    $("when-time").value = fmt(tv);
+    $("when-day-label").textContent = dayLabel(state.day);
+    $("when-day-chip").classList.toggle("on", state.day !== 0);
+    // Tage zur Auswahl: so weit der Fahrplan reicht, hoechstens 5 Wochen
+    const sel = $("when-day");
+    const maxDays = router ? Math.min(35, router.d.days - router.dayIndex(today0())) : 14;
+    if (sel.options.length !== maxDays) {
+      sel.innerHTML = Array.from({ length: Math.max(1, maxDays) }, (_, i) => `<option value="${i}">${dayLabel(i)}</option>`).join("");
+    }
+    sel.value = String(state.day);
+    $("m-dep").classList.toggle("on", !state.arrive);
+    $("m-arr").classList.toggle("on", state.arrive);
+  }
+
+  function whenChanged() {
+    renderWhen();
+    if (state.dest && !$("view-result").hidden) show(state.dest);
+  }
+
+  // ---- persoenliche Favoriten (nur auf diesem Geraet) ----
+  const FAV_KEY = "oeffis.favs";
+  const favs = () => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } };
+  const saveFavs = (f) => localStorage.setItem(FAV_KEY, JSON.stringify(f));
+  const favKey = (x) => typeof x === "string" ? x : x && x.lat != null ? `poi:${x.lat},${x.lon}` : null;
+  const destFavKey = (d) => d.stop || (d.poi ? favKey(d.poi) : null);
+  const favDest = (f) => typeof f === "string" ? stopDest(f) : placeDest(f.lat, f.lon, f.name, { poi: f });
+
+  // Ziel aus einer Haltestelle: die Haltestelle selbst + Nachbarhaltestellen im Umkreis
+  function stopDest(name) {
+    const s = router.stopInfo(name);
+    const near = router.nearby(s.lat, s.lon, CONFIG.search.nearbyRadius).filter((x) => x.name !== name);
+    return { id: "stop:" + name, label: name, stop: name,
+             stops: [{ name, walk: 0 }, ...near.map((x) => ({ name: x.name, walk: x.walk }))] };
+  }
+
+  // Ort (eigener Standort oder gesuchter Ort): Haltestellen im Umkreis mit geschaetztem Fussweg
+  function placeDest(lat, lon, label, extra = {}) {
+    const radius = extra.poi ? CONFIG.search.poiRadius : CONFIG.search.gpsRadius;
+    let near = router.nearby(lat, lon, radius);
+    if (!near.length) near = router.nearby(lat, lon, 3000).slice(0, 3);
+    near = near.slice(0, 12);
+    return { id: extra.poi ? favKey(extra.poi) : "gps", label, lat, lon, place: true, ...extra,
+             stops: near.map((x) => ({ name: x.name, walk: x.walk })) };
+  }
+  const gpsDest = (lat, lon) => placeDest(lat, lon, "Mein Standort", { gps: true });
+
+  function renderTiles() {
+    $("pick-hint").textContent = state.dir === "out" ? "Wohin geht's?" : "Wo seid ihr gerade?";
+    const tiles = [];
+    if (state.dir === "back") tiles.push(`<button class="tile gps" data-gps="1">📍 Von meinem Standort</button>`);
+    for (const d of CONFIG.destinations) tiles.push(`<button class="tile" data-id="${d.id}">${esc(d.label)}</button>`);
+    favs().forEach((f, i) => tiles.push(`<button class="tile fav" data-fav="${i}">${esc(typeof f === "string" ? f : (f.icon || "") + " " + f.name)}</button>`));
+    $("tiles").innerHTML = tiles.join("");
+    for (const b of $("tiles").querySelectorAll(".tile")) b.onclick = () => {
+      if (!planner) return;
+      if (b.dataset.gps) locate();
+      else if (b.dataset.fav) show(favDest(favs()[Number(b.dataset.fav)]));
+      else show(CONFIG.destinations.find((d) => d.id === b.dataset.id));
+    };
+  }
+
+  function locate() {
+    if (!window.isSecureContext || !navigator.geolocation) {
+      alert("Der Standort ist nur in der veröffentlichten Version (https) verfügbar.");
+      return;
+    }
+    $("status").hidden = false; $("status").textContent = "Standort wird ermittelt …";
+    navigator.geolocation.getCurrentPosition((pos) => {
+      $("status").hidden = true;
+    renderWhen();
+      show(gpsDest(pos.coords.latitude, pos.coords.longitude));
+    }, (err) => {
+      $("status").textContent = err.code === 1
+        ? "Kein Zugriff auf den Standort. In den iPhone-Einstellungen unter Datenschutz → Ortungsdienste erlauben."
+        : "Standort konnte nicht ermittelt werden.";
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  }
+
+  // ---- Suche: Haltestellen sofort (offline), Orte ueber Photon (online) ----
+  const POI_SKIP = new Set(["bus_stop", "tram_stop", "station", "halt", "subway_entrance", "platform", "stop_position"]);
+  function poiIcon(k, v) {
+    if (["restaurant", "fast_food", "food_court"].includes(v)) return "🍽";
+    if (["cafe", "ice_cream"].includes(v)) return "☕";
+    if (["bar", "pub", "biergarten", "nightclub"].includes(v)) return "🍺";
+    if (["museum", "gallery", "attraction", "artwork", "viewpoint"].includes(v)) return "🏛";
+    if (["theatre", "cinema", "arts_centre", "concert_hall", "events_venue", "stadium", "music_venue"].includes(v)) return "🎭";
+    if (["park", "garden", "playground", "sports_centre", "swimming_pool"].includes(v)) return "🌳";
+    if (["hospital", "clinic", "doctors", "pharmacy"].includes(v)) return "🏥";
+    if (k === "shop") return "🛍";
+    if (k === "highway") return "🛣";
+    return "📍";
+  }
+  let poiTimer = null, poiCtl = null, poiHits = [];
+  async function fetchPois(q) {
+    if (poiCtl) poiCtl.abort();
+    poiCtl = new AbortController();
+    const S = CONFIG.search;
+    const url = `${S.poiUrl}?q=${encodeURIComponent(q)}&lang=de&limit=15&bbox=${S.poiBbox}`;
+    const res = await fetch(url, { signal: poiCtl.signal });
+    const js = await res.json();
+    const seen = new Set(), out = [];
+    for (const f of js.features || []) {
+      const p = f.properties || {};
+      if (S.poiCity && p.city !== S.poiCity) continue;
+      if (POI_SKIP.has(p.osm_value) || p.osm_key === "public_transport") continue;
+      const addr = [p.street && `${p.street}${p.housenumber ? " " + p.housenumber : ""}`, p.district || p.locality].filter(Boolean).join(", ");
+      const name = p.name || addr;
+      const key = name + "|" + (p.street || "") + "|" + (p.housenumber || "");
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      const [lon, lat] = f.geometry.coordinates;
+      out.push({ name, sub: p.name ? addr : (p.district || p.postcode || ""), lat: +lat.toFixed(6), lon: +lon.toFixed(6),
+                 icon: poiIcon(p.osm_key, p.osm_value) });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  function pickPoi(f) {
+    $("q").value = ""; $("q").blur(); renderSugg();
+    show(placeDest(f.lat, f.lon, f.name, { poi: f }));
+  }
+
+  function renderSugg() {
+    const q = $("q").value;
+    const active = q.trim().length > 0 && router;
+    $("sugg").hidden = !active; $("pick-tiles").hidden = !!active;
+    clearTimeout(poiTimer);
+    if (!active) return;
+    const hits = router.searchStops(q, 5);
+    const stopsHtml = hits.length
+      ? `<li class="sec">Haltestellen</li>` + hits.map((h) => `<li><button data-stop="${esc(h.name)}">🚏 ${esc(h.name)}</button></li>`).join("")
+      : "";
+    const draw = (poiHtml) => {
+      $("sugg").innerHTML = stopsHtml + poiHtml;
+      for (const b of $("sugg").querySelectorAll("button[data-stop]")) b.onclick = () => {
+        $("q").value = ""; $("q").blur(); renderSugg(); show(stopDest(b.dataset.stop));
+      };
+      for (const b of $("sugg").querySelectorAll("button[data-poi]")) b.onclick = () => pickPoi(poiHits[Number(b.dataset.poi)]);
+    };
+    if (q.trim().length < 3) { draw(hits.length ? "" : `<li class="none">Weiter tippen …</li>`); return; }
+    draw(`<li class="sec">Orte</li><li class="none">Suche …</li>`);
+    poiTimer = setTimeout(async () => {
+      try {
+        poiHits = await fetchPois(q.trim());
+        if ($("q").value !== q) return;
+        draw(`<li class="sec">Orte</li>` + (poiHits.length
+          ? poiHits.map((f, i) => `<li><button data-poi="${i}" class="poi"><span>${f.icon} ${esc(f.name)}</span>${f.sub ? `<small>${esc(f.sub)}</small>` : ""}</button></li>`).join("")
+          : `<li class="none">Keinen Ort in München gefunden</li>`));
+      } catch (e) {
+        if (e.name === "AbortError" || $("q").value !== q) return;
+        draw(`<li class="sec">Orte</li><li class="none">Ortssuche braucht Internet</li>`);
+      }
+    }, 350);
+  }
+
+  function badge(r) {
+    const cls = r.mode === "ubahn" ? `ubahn ${r.line}` : r.mode;
+    return `<span class="ln ${esc(cls)}">${esc(r.line)}</span>`;
+  }
+
+  function summaryLine(j) {
+    const out = [];
+    j.legs.forEach((l, i) => {
+      if (l.type === "ride") out.push(badge(l));
+      else if (l.min >= 8) out.push(`<span class="walkb">🚶${l.min}</span>`);
+    });
+    return out.join('<span class="arrow">›</span>');
+  }
+
+  // Minuten bis zum Losgehen, gemessen an der echten Uhrzeit
+  const fromNow = (j, ctx) => Math.round((ctx.date.getTime() + j.leave * 60000 - Date.now()) / 60000);
+  function rel(j, ctx) {
+    const d = fromNow(j, ctx);
+    if (d > 240 || d < -30) return "";
+    if (d < -1) return `<span class="rel past">verpasst</span>`;
+    if (d <= 0) return `<span class="rel gone">jetzt los!</span>`;
+    if (d >= 60) return `<span class="rel">in ${Math.floor(d / 60)} Std ${d % 60} Min.</span>`;
+    return `<span class="rel">in ${d} Min.</span>`;
+  }
+
+  // dezente Zeile: Takt + naechste Abfahrten derselben Linie (falls man sie verpasst)
+  function takt(l) {
+    const f = router.followUps(state.when, l);
+    if (!f.next.length) return `<small class="takt">letzte Fahrt dieser Linie heute</small>`;
+    const every = f.every ? `alle ${f.every} Min.` : "";
+    return `<small class="takt">↻ ${[every, "danach " + f.next.map(fmt).join(", ")].filter(Boolean).join(" · ")}</small>`;
+  }
+
+  // Apple Karten: beschriftete Stecknadel genau am Bussteig/Gleis (Route ist dort ein Tipp)
+  const KIND = { bus: "Bushaltestelle", tram: "Tramhaltestelle", ubahn: "U-Bahn", sbahn: "S-Bahn", zug: "Bahnsteig" };
+  function pinLink(pt, title, pinLabel) {
+    if (!pt) return "";
+    const url = `https://maps.apple.com/?ll=${pt.lat},${pt.lon}&q=${encodeURIComponent(pinLabel)}&z=18`;
+    return `<a class="maplink" href="${url}" target="_blank" rel="noopener">📍 ${esc(title)}</a>`;
+  }
+  const boardLink = (l) => pinLink(l.board, `Einstieg: ${KIND[l.mode] || "Haltestelle"} ${l.from}`,
+    `${l.from} – ${l.line} Richtung ${l.headsign}`);
+  const alightLink = (l) => pinLink(l.alight, `Ausstieg: ${l.to}`, `${l.to} – Ausstieg ${l.line}`);
+
+  // Ausgang (U-/S-Bahn -> Bus/Tram) bzw. Zugang (Bus/Tram/Standort -> U-/S-Bahn)
+  const UNDER = new Set(["ubahn", "sbahn"]);
+  // Strassenname nur nennen, wenn er mehr sagt als der Stationsname
+  const streetTxt = (street, station) => {
+    const n = (x) => Router.norm(x || "");
+    const a = n(street), b = n(station);
+    return !a || a.includes(b) || b.includes(a) || a.split(" ")[0] === b.split(" ")[0] ? "" : ` ${esc(street)}`;
+  };
+  const roundM = (m) => (m < 30 ? "wenige" : "ca. " + Math.round(m / 10) * 10);
+  function exitHint(j, idx) {
+    const rides = j.legs.filter((x) => x.type === "ride");
+    const l = j.legs[idx];
+    if (!UNDER.has(l.mode)) return "";
+    const ri = rides.indexOf(l);
+    const prev = rides[ri - 1], next = rides[ri + 1];
+    let out = "";
+    // Zugang: vom vorherigen Ausstieg an der Oberflaeche oder vom eigenen Standort
+    const d = state.dest;
+    let from = prev && !UNDER.has(prev.mode) ? { pt: prev.alight, what: `vom Ausstieg ${prev.line}` } : null;
+    if (!prev && d && d.place && state.dir === "back")
+      from = { pt: { lat: d.lat, lon: d.lon }, what: d.gps ? "von deinem Standort" : `von ${esc(d.label)}` };
+    if (from) {
+      const e = router.exitFor(l.board, from.pt);
+      const st = e && streetTxt(e.street, l.from);
+      if (e) out += `<small class="exit">⬇ ${st ? "Zugang" + st : "Passender Zugang"} · ${roundM(e.dist)} m ${from.what}</small>` +
+        pinLink(e, "Zugang in Karten", `Zugang ${l.from}${e.street ? " – " + e.street : ""}`);
+    }
+    // Ausgang: zum naechsten Bus/Tram-Bussteig
+    if (next && !UNDER.has(next.mode)) {
+      const e = router.exitFor(l.alight, next.board);
+      const st = e && streetTxt(e.street, l.to);
+      if (e) out += `<small class="exit">⬆ ${st ? "Ausgang" + st : "Passender Ausgang"} · ${roundM(e.dist)} m zur ${KIND[next.mode] || "Haltestelle"} (${esc(next.line)})</small>` +
+        pinLink(e, "Ausgang in Karten", `Ausgang ${l.to}${e.street ? " – " + e.street : ""}`);
+    }
+    // Ausgang zum gesuchten Ort (letzte Fahrt mit U-/S-Bahn)
+    if (!next && d && d.place && !d.gps && state.dir === "out") {
+      const e = router.exitFor(l.alight, { lat: d.lat, lon: d.lon });
+      const st = e && streetTxt(e.street, l.to);
+      if (e) out += `<small class="exit">⬆ ${st ? "Ausgang" + st : "Passender Ausgang"} · ${roundM(e.dist)} m bis ${esc(d.label)}</small>` +
+        pinLink(e, "Ausgang in Karten", `Ausgang ${l.to}${e.street ? " – " + e.street : ""}`);
+    }
+    return out;
+  }
+
+  // Hinweis bei knappem Umstieg (zu wenig Puffer fuer die Kombination der Verkehrsmittel)
+  const MODE_NAME = { bus: "Bus", tram: "Tram", ubahn: "U-Bahn", sbahn: "S-Bahn", zug: "Zug" };
+  function tightHint(x, l) {
+    if (!x || !x.risky) return "";
+    const nxt = router.followUps(state.when, l).next[0];
+    return `<small class="warn">⚠ Knapper Umstieg: ${x.wait} Min. nach ${MODE_NAME[x.fromMode] || "Fahrt"} (sicher wären ${x.need})` +
+      (nxt != null ? ` – sonst ${fmt(nxt)}` : "") + `</small>`;
+  }
+
+  function steps(j) {
+    const home = state.dir === "out";
+    const li = [];
+    let clock = j.leave, lastRide = null, rideNo = 0;
+    for (const [idx, l] of j.legs.entries()) {
+      if (l.type === "access") {
+        const note = (CONFIG.home.stops.find((s) => s.name === l.to) || {}).note;
+        const what = home ? `${l.min} Min. zu Fuß bis <b>${esc(l.to)}</b>`
+                          : (l.min ? `${l.min} Min. zu Fuß bis <b>${esc(l.to)}</b>` : `Ab <b>${esc(l.to)}</b>`);
+        li.push([fmt(clock), what + (home && note ? `<small>${esc(note)}</small>` : "")]);
+      } else if (l.type === "ride") {
+        const gleis = l.board && l.board.label ? `, ${esc(l.board.label)}` : "";
+        const seat = l.startsHere && l.mode !== "bus" ? ` · <span class="seat">startet hier – Sitzplatz</span>` : "";
+        const x = rideNo > 0 && j.f ? j.f.xfers[rideNo - 1] : null;
+        rideNo++;
+        li.push([fmt(l.dep), `${badge(l)} Richtung ${esc(l.headsign)}<small>ab ${esc(l.from)}${gleis}${seat} · ${l.stops} Stat. bis <b class="alight">${esc(l.to)}</b>, an ${fmt(l.arr)}</small>${takt(l)}${tightHint(x, l)}${boardLink(l)}${exitHint(j, idx)}`]);
+        clock = l.arr; lastRide = l;
+      } else if (l.type === "walk") {
+        li.push([fmt(clock), `Umsteigen: ${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>`]);
+        clock += l.min;
+      } else if (l.type === "egress") {
+        const note = (CONFIG.home.stops.find((s) => s.name === l.from) || {}).note;
+        const goal = home ? esc(state.dest.label) : "zu Hause";
+        li.push([fmt(j.arrive), (l.min ? `${l.min} Min. zu Fuß – ${home ? "an " + goal : "zu Hause"}` + (!home && note ? `<small>${esc(note)}</small>` : "")
+                                        : (home ? `an ${goal}` : "zu Hause")) + (home && lastRide ? alightLink(lastRide) : "")
+                                        + (home && state.dest.poi ? pinLink(state.dest, `Ziel: ${state.dest.label}`, state.dest.label) : "")]);
+      }
+    }
+    return `<ol class="steps">${li.map(([t, d]) => `<li><span class="t">${t}</span><span class="d">${d}</span></li>`).join("")}</ol>`;
+  }
+
+  function card(j, ctx, best) {
+    const head = `<div class="head"><span class="leave">${fmt(j.leave)}</span>${rel(j, ctx)}</div>
+      <div class="meta">an ${fmt(j.arrive)}${ctx.arrive && ctx.t - j.arrive > 0 ? ` <span class="buffer">(${ctx.t - j.arrive} Min. vorher)</span>` : ""} · ${j.arrive - j.leave} Min. · ${j.transfers ? j.transfers + "× umsteigen" : "ohne Umstieg"}</div>
+      <div class="lines">${summaryLine(j)}</div>`;
+    if (best) return `<div class="card best"><div class="badge-rec">EMPFEHLUNG</div>${j.why ? `<div class="why">${esc(j.why)}</div>` : ""}${head}${steps(j)}</div>`;
+    return `<details class="card"><summary>${head}<div class="more-toggle">Details</div></summary>${steps(j)}</details>`;
+  }
+
+  function renderStar(dest) {
+    const st = $("star");
+    const key = destFavKey(dest);
+    st.hidden = !key;
+    if (!key) return;
+    const on = favs().some((x) => favKey(x) === key);
+    st.textContent = on ? "★ Gemerkt" : "☆ Merken";
+    st.classList.toggle("on", on);
+    st.onclick = () => {
+      const f = favs();
+      saveFavs(on ? f.filter((x) => favKey(x) !== key) : [...f, dest.stop || dest.poi]);
+      renderStar(dest); renderTiles();
+    };
+  }
+
+  function show(dest) {
+    if (!planner || !dest) return;
+    state.dest = dest;
+    renderStar(dest);
+    const extraStops = dest.stops.filter((s) => s.name !== dest.stop);
+    $("res-near").hidden = !(dest.stop || dest.place) || !extraStops.length;
+    $("res-near").textContent = dest.place
+      ? "Haltestellen in der Nähe: " + dest.stops.slice(0, 6).map((s) => `${s.name} (${s.walk}′)`).join(", ")
+      : "Inkl. Nachbarhaltestellen: " + extraStops.map((s) => `${s.name} (${s.walk}′)`).join(", ");
+    if (dest.place && !dest.stops.length) {
+      $("res-best").innerHTML = `<div class="card">Keine Haltestelle in der Nähe gefunden.</div>`;
+      $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
+    }
+    const ctx = nowParts();
+    state.when = ctx.date;
+    $("view-pick").hidden = true; $("view-result").hidden = false;
+    $("res-title").textContent = state.dir === "out" ? `→ ${dest.label}` : `${dest.label} → Zuhause`;
+    const dayTxt = ctx.date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+    $("res-sub").textContent = `${ctx.arrive ? "Ankunft bis " + fmt(ctx.t) : ctx.isNow ? "Jetzt" : "Abfahrt ab " + fmt(ctx.t)}, ${dayTxt}`;
+    if (!router.coversDate(ctx.date)) {
+      $("res-best").innerHTML = `<div class="card">Für dieses Datum ist kein Fahrplan geladen.</div>`;
+      $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
+    }
+    const out = state.dir === "out";
+    const q = {
+      date: ctx.date, t: ctx.t,
+      from: out ? CONFIG.home.stops : dest.stops,
+      to: out ? dest.stops : CONFIG.home.stops,
+      avoid: out ? dest.outAvoid || [] : dest.returnAvoid || [],
+    };
+    let opts, rec, more;
+    if (ctx.arrive) {
+      // nur Verbindungen, die man noch erreichen kann
+      opts = planner.arriveBy(q).filter((j) => fromNow(j, ctx) >= -1);
+      rec = planner.recommendArrive(opts);
+      more = opts.filter((j) => j !== rec).slice(-8);
+    } else {
+      opts = planner.options({ ...q, window: 60 });
+      rec = planner.recommend(opts, ctx.t);
+      more = opts.filter((j) => j !== rec).slice(0, 8);
+    }
+    if (!rec) {
+      $("res-best").innerHTML = `<div class="card">${ctx.arrive
+        ? `Bis ${fmt(ctx.t)} ist keine rechtzeitige Ankunft mehr möglich. Tipp: „Abfahrt ab“ wählen.`
+        : "In der nächsten Stunde keine Verbindung gefunden."}</div>`;
+      $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
+    }
+    $("res-best").innerHTML = card(rec, ctx, true);
+    $("res-more-h").hidden = !more.length;
+    $("res-more").innerHTML = more.map((j) => card(j, ctx, false)).join("");
+    window.scrollTo(0, 0);
+  }
+
+  function setDir(dir) {
+    state.dir = dir;
+    $("dir-out").classList.toggle("on", dir === "out");
+    $("dir-back").classList.toggle("on", dir === "back");
+    $("dir-out").setAttribute("aria-selected", dir === "out");
+    $("dir-back").setAttribute("aria-selected", dir === "back");
+    renderTiles();
+    if (state.dest && !$("view-result").hidden) show(state.dest);
+  }
+
+
+  $("dir-out").onclick = () => setDir("out");
+  $("dir-back").onclick = () => setDir("back");
+  $("back").onclick = $("back2").onclick = () => {
+    $("view-result").hidden = true; $("view-pick").hidden = false; window.scrollTo(0, 0);
+  };
+  const resetNow = () => { state.day = 0; state.time = null; state.arrive = false; };
+  $("when-now").onclick = () => { resetNow(); whenChanged(); };
+  $("when-30").onclick = () => { state.day = 0; setTime(nowMin() + 30); whenChanged(); };
+  $("when-60").onclick = () => { state.day = 0; setTime(nowMin() + 60); whenChanged(); };
+  $("when-time").onchange = (e) => {
+    const [h, m] = (e.target.value || "").split(":").map(Number);
+    if (Number.isNaN(h)) return;
+    setTime(h * 60 + (m || 0)); whenChanged();
+  };
+  $("when-time").onclick = (e) => { try { e.target.showPicker(); } catch {} };
+  $("when-day").onchange = (e) => {
+    state.day = Number(e.target.value);
+    if (state.time == null && state.day !== 0) state.time = roundUp(nowMin(), 15) % 1440;
+    whenChanged();
+  };
+  $("m-dep").onclick = () => { state.arrive = false; whenChanged(); };
+  $("m-arr").onclick = () => {
+    state.arrive = true;
+    if (state.time == null) setTime(roundUp(nowMin() + 60, 15));
+    whenChanged();
+  };
+  // Nach laengerer Pause wieder auf "Jetzt"
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 15 * 60000) { resetNow(); whenChanged(); }
+  });
+  renderWhen();
+  $("q").oninput = renderSugg;
+  renderTiles();
+
+  // Offline-Speicher (nur ueber https bzw. localhost moeglich)
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+
+  try {
+    data = await (await fetch("data/timetable.json")).json();
+    router = new Router(data); planner = new Planner(router, CONFIG);
+    const until = new Date(router.start.getTime() + (data.days - 1) * 86400000);
+    $("status").hidden = true;
+    renderWhen();
+    $("foot").textContent = `Fahrplan MVV, Stand ${new Date(data.generated).toLocaleDateString("de-DE")}, gültig bis ${until.toLocaleDateString("de-DE")} · ohne Echtzeit` +
+      (data.exits_source ? ` · Ausgänge ${data.exits_source}` : "");
+  } catch (e) {
+    $("status").textContent = "Fahrplan konnte nicht geladen werden: " + e.message;
+  }
+})();

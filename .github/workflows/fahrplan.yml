@@ -1,0 +1,39 @@
+# Holt jeden Montag den aktuellen MVV-Fahrplan und baut die App-Daten neu.
+# Danach veroeffentlicht der Workflow "App veröffentlichen" automatisch.
+name: Fahrplan aktualisieren
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: MVV-Fahrplan laden
+        run: |
+          mkdir -p data/raw/gtfs
+          curl -sSfL -A "Mozilla/5.0" -o data/raw/gesamt_gtfs.zip \
+            https://www.mvv-muenchen.de/fileadmin/mediapool/developer/opendata/gesamt_gtfs.zip
+          unzip -o -q data/raw/gesamt_gtfs.zip -d data/raw/gtfs
+      - name: App-Daten bauen
+        run: |
+          python scripts/prepare.py
+          python scripts/build_data.py
+      - name: Speichern
+        run: |
+          git config user.name "Fahrplan-Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/data/timetable.json
+          git commit -m "Fahrplan aktualisiert" || echo "Keine Änderung"
+          git push
+      - name: App veröffentlichen
+        run: gh workflow run pages.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

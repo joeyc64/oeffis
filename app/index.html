@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Öffis">
+<meta name="theme-color" content="#f4f1ea">
+<title>Öffis ab Zuhause</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+</head>
+<body>
+<main id="app">
+  <header class="top">
+    <h1>Öffis</h1>
+    <div class="seg" role="tablist" aria-label="Richtung">
+      <button id="dir-out" class="on" role="tab" aria-selected="true">Von Zuhause</button>
+      <button id="dir-back" role="tab" aria-selected="false">Nach Hause</button>
+    </div>
+    <div class="when">
+      <button id="when-now" class="chip on">Jetzt</button>
+      <button id="when-30" class="chip">+30 Min</button>
+      <button id="when-60" class="chip">+1 Std</button>
+      <label id="when-time-chip" class="chip pick">🕐&nbsp;<span id="when-time-label">Uhrzeit</span>
+        <input id="when-time" type="time" step="300" aria-label="Uhrzeit wählen"></label>
+    </div>
+    <div class="when2">
+      <label id="when-day-chip" class="mini pick"><span id="when-day-label">Heute</span> ▾
+        <select id="when-day" aria-label="Tag wählen"></select></label>
+      <div class="seg2" role="tablist" aria-label="Abfahrt oder Ankunft">
+        <button id="m-dep" class="on">Abfahrt ab</button>
+        <button id="m-arr">Ankunft bis</button>
+      </div>
+    </div>
+  </header>
+
+  <section id="view-pick">
+    <input id="q" class="search" type="search" placeholder="Haltestelle, Ort oder Adresse …" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Haltestelle, Ort oder Adresse suchen">
+    <ul id="sugg" class="sugg" hidden></ul>
+    <div id="pick-tiles">
+      <p class="hint" id="pick-hint">Wohin geht's?</p>
+      <div id="tiles" class="tiles"></div>
+    </div>
+  </section>
+
+  <section id="view-result" hidden>
+    <button id="back" class="back">‹ Zurück zu den Zielen</button>
+    <div class="res-head"><h2 id="res-title"></h2><button id="star" class="star" hidden></button></div>
+    <p id="res-sub" class="sub"></p>
+    <p id="res-near" class="near" hidden></p>
+    <div id="res-best"></div>
+    <h3 id="res-more-h">Weitere Möglichkeiten</h3>
+    <div id="res-more"></div>
+    <button id="back2" class="back bottom">‹ Zurück zu den Zielen</button>
+  </section>
+
+  <p id="status" class="status">Fahrplan wird geladen …</p>
+  <footer id="foot" class="foot"></footer>
+</main>
+<script src="config.js"></script>
+<script src="router.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
