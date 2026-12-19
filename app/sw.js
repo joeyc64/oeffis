@@ -1,12 +1,15 @@
 // Offline-Speicher der App.
 // App-Dateien: zuerst aus dem Netz (damit Aenderungen sofort bei allen ankommen),
 // ohne Netz aus dem Speicher. Fahrplan: sofort aus dem Speicher, im Hintergrund aktualisieren.
-const CACHE = "oeffis-v1";
-const SHELL = ["./", "index.html", "style.css", "config.js", "router.js", "app.js",
+// Wichtig: am Browser-Zwischenspeicher vorbei fragen (cache: "no-cache"), denn GitHub Pages erlaubt
+// 10 Min. Zwischenspeichern - sonst kommen nach einem Update noch alte (oder gemischte) Dateien.
+const CACHE = "oeffis-v2";
+const SHELL = ["./", "index.html", "style.css", "version.js", "config.js", "router.js", "app.js",
                "manifest.webmanifest", "icons/apple-touch-icon.png", "icons/icon-192.png", "data/timetable.json"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -17,7 +20,8 @@ self.addEventListener("activate", (e) => {
 
 function networkFirst(req) {
   const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
-  const net = fetch(req).then((res) => {
+  // Seitenaufrufe (mode "navigate") lassen sich nicht mit Optionen neu verpacken -> ueber die Adresse holen
+  const net = fetch(req.mode === "navigate" ? req.url : req, { cache: "no-cache" }).then((res) => {
     if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
     return res;
   });
@@ -28,7 +32,7 @@ function networkFirst(req) {
 
 function staleWhileRevalidate(req) {
   return caches.open(CACHE).then((c) => c.match(req).then((cached) => {
-    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => cached);
+    const net = fetch(req, { cache: "no-cache" }).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => cached);
     return cached || net;
   }));
 }

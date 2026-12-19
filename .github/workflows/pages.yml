@@ -21,6 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      # Versionsnummer fuer die Fusszeile der App: laufende Nummer + Datum (deutsche Zeit)
+      - name: Version eintragen
+        run: |
+          echo "const APP_VERSION = \"${{ github.run_number }} · $(TZ=Europe/Berlin date '+%-d.%-m.%Y %H:%M')\";" > app/version.js
+          cat app/version.js
       - uses: actions/upload-pages-artifact@v3
         with:
           path: app

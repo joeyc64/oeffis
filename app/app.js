@@ -571,6 +571,38 @@
   $("q").oninput = renderSugg;
   renderTiles();
 
+  // ---- Version + Neu laden (ganz unten) ----
+  const myVersion = typeof APP_VERSION !== "undefined" ? APP_VERSION : "?";
+  async function reloadApp() {
+    $("ver").textContent = "Lade neu …";
+    try {
+      // App-Dateien aus dem Offline-Speicher werfen (Fahrplan behalten), dann frisch laden
+      for (const k of await caches.keys()) {
+        const c = await caches.open(k);
+        for (const r of await c.keys()) if (!r.url.includes("/data/")) await c.delete(r);
+      }
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+    } catch {}
+    location.reload();
+  }
+  function renderVersion(newer) {
+    $("ver").innerHTML = (newer ? `<button id="reload" class="reload new">Neue Version ${esc(newer)} – jetzt laden</button><br>` : "") +
+      `Version ${esc(myVersion)} · <button id="reload2" class="reload">Neu laden</button>`;
+    for (const id of ["reload", "reload2"]) if ($(id)) $(id).onclick = reloadApp;
+  }
+  // gibt es online eine neuere Version? (am Zwischenspeicher vorbei)
+  async function checkVersion() {
+    try {
+      const txt = await (await fetch("version.js", { cache: "no-store" })).text();
+      const m = /APP_VERSION\s*=\s*"([^"]*)"/.exec(txt);
+      renderVersion(m && m[1] !== myVersion ? m[1] : null);
+    } catch { /* offline */ }
+  }
+  renderVersion(null);
+  checkVersion();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(); });
+
   // Offline-Speicher (nur ueber https bzw. localhost moeglich)
   if ("serviceWorker" in navigator && window.isSecureContext) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
