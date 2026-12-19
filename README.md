@@ -36,7 +36,14 @@ bekommen die Änderung beim nächsten Öffnen mit Internet.
 tests/run.sh            # Plausibilität, Tempo, Vergleich der Empfehlungen mit tests/erwartet.txt
 tests/run.sh --voll     # zusätzlich: findet die Suche alles? (~20 s)
 tests/run.sh --update   # geänderte Empfehlungen nach Prüfung als neue Erwartung speichern
+tests/run.sh --fall "…" # Testfall aus der App nachrechnen, mit Protokoll der Rangfolge
 ```
+
+**Fall aus der App melden:** In der Ergebnisliste etwa 1 Sekunde auf eine Verbindung drücken
+(Empfehlung oder Alternative). Es öffnet sich „Teilen“ mit einem Testfall-Text (Code `OEF1:…`),
+der alles zum exakten Nachrechnen enthält. Bestätigte Fälle kommen in `tests/faelle.json`
+(`code`, `notiz`, optional `erwartet` = Anfang der erwarteten Empfehlung) und laufen bei jedem
+Test mit, solange der Fahrplan das Datum abdeckt.
 
 Läuft ohne Installation (JavaScriptCore von macOS, sonst Node). Die Testtage liegen in der ersten
 vollen Woche nach Fahrplanbeginn; nach einem Fahrplan-Update können sich Uhrzeiten verschieben.

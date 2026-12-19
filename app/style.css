@@ -112,3 +112,9 @@ details summary::-webkit-details-marker { display: none; }
 .why { font-size: 13px; color: var(--muted); margin: -2px 0 6px; }
 .seat { color: var(--accent); }
 .steps .d small.warn { color: var(--warn); font-weight: 600; font-size: 13px; margin-top: 4px; }
+
+/* Testfall (langes Druecken auf eine Verbindung): kein iOS-Kontextmenue, kleine Bestaetigung */
+.card[data-i] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #222; color: #fff;
+  padding: 8px 14px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 10; }
+#toast.on { opacity: .92; }

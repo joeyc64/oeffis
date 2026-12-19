@@ -509,12 +509,13 @@ class Planner {
 
   // ---- Sieb nach der Rangfolge aus CONFIG.ranking ----
   // arriveMode: Zeitfenster und Schluss-Stufe beziehen sich aufs Losgehen statt auf die Ankunft
-  rank(pool, arriveMode = false) {
+  // trace (optional): Array, bekommt je Stufe {rule, left: verbliebene Verbindungen}
+  rank(pool, arriveMode = false, trace = null) {
     const R = this.c.rules;
     let c = pool.slice();
     const keep = (val, tol = 0) => { const b = Math.min(...c.map(val)); c = c.filter((j) => val(j) <= b + tol); };
     for (const st of this.c.ranking) {
-      if (c.length <= 1) break;
+      if (trace && c.length > 1) trace.push({ rule: st.rule, before: c.slice() });
       switch (st.rule) {
         case "zeitfenster":
           if (arriveMode) { const l = Math.max(...c.map((j) => j.leave)); c = c.filter((j) => j.leave >= l - st.minutes); }
@@ -533,23 +534,27 @@ class Planner {
           else { keep((j) => j.arrive); keep((j) => -j.leave); }
           break;
       }
+      if (trace && trace.length && trace[trace.length - 1].rule === st.rule) trace[trace.length - 1].left = c.slice();
+      if (c.length <= 1) break;
     }
     c.sort((a, b) => a.arrive - b.arrive || b.leave - a.leave);
     return c[0] || null;
   }
 
   // Empfehlung "Abfahrt ab": aus den Verbindungen, mit denen man in den naechsten 20 Min. losgeht
-  recommend(opts, t, horizon = 20) {
+  recommend(opts, t, horizon = 20, trace = null) {
     const soon = opts.filter((j) => j.leave <= t + horizon);
     const pool = soon.length ? soon : opts.slice(0, 3);
-    const rec = pool.length ? this.rank(pool) : null;
+    if (trace) trace.pool = pool;
+    const rec = pool.length ? this.rank(pool, false, trace) : null;
     if (rec) rec.why = this.explain(rec, pool, false);
     return rec;
   }
 
   // Empfehlung "Ankunft bis"
-  recommendArrive(opts) {
-    const rec = opts.length ? this.rank(opts, true) : null;
+  recommendArrive(opts, trace = null) {
+    if (trace) trace.pool = opts;
+    const rec = opts.length ? this.rank(opts, true, trace) : null;
     if (rec) rec.why = this.explain(rec, opts, true);
     return rec;
   }
@@ -577,9 +582,22 @@ class Planner {
   }
 }
 
+// ---- Testfall (verstecktes langes Druecken auf eine Verbindung): alles zum exakten Nachrechnen ----
+const Testfall = {
+  encode(o) { return "OEF1:" + btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); },
+  decode(code) {
+    const m = /OEF1:([A-Za-z0-9_-]+)/.exec(code);
+    if (!m) throw new Error("Kein Testfall-Code (OEF1:...) gefunden");
+    const b = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    return JSON.parse(decodeURIComponent(escape(atob(b + "===".slice((b.length + 3) % 4)))));
+  },
+  // kurze, vergleichbare Beschreibung einer Verbindung
+  sig(j) { return j.legs.filter((l) => l.type === "ride").map((l) => `${l.line}@${fmt(l.dep)} ${l.from}>${l.to}`).join(" | "); },
+};
+
 function fmt(min) {
   const m = ((Math.round(min) % 1440) + 1440) % 1440;
   return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
 }
 
-if (typeof module !== "undefined") module.exports = { Router, Planner, fmt };
+if (typeof module !== "undefined") module.exports = { Router, Planner, Testfall, fmt };

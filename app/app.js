@@ -322,12 +322,12 @@
     return `<ol class="steps">${li.map(([t, d]) => `<li><span class="t">${t}</span><span class="d">${d}</span></li>`).join("")}</ol>`;
   }
 
-  function card(j, ctx, best) {
+  function card(j, ctx, best, idx) {
     const head = `<div class="head"><span class="leave">${fmt(j.leave)}</span>${rel(j, ctx)}</div>
       <div class="meta">an ${fmt(j.arrive)}${ctx.arrive && ctx.t - j.arrive > 0 ? ` <span class="buffer">(${ctx.t - j.arrive} Min. vorher)</span>` : ""} · ${j.arrive - j.leave} Min. · ${j.transfers ? j.transfers + "× umsteigen" : "ohne Umstieg"}</div>
       <div class="lines">${summaryLine(j)}</div>`;
-    if (best) return `<div class="card best"><div class="badge-rec">EMPFEHLUNG</div>${j.why ? `<div class="why">${esc(j.why)}</div>` : ""}${head}${steps(j)}</div>`;
-    return `<details class="card"><summary>${head}<div class="more-toggle">Details</div></summary>${steps(j)}</details>`;
+    if (best) return `<div class="card best" data-i="${idx}"><div class="badge-rec">EMPFEHLUNG</div>${j.why ? `<div class="why">${esc(j.why)}</div>` : ""}${head}${steps(j)}</div>`;
+    return `<details class="card" data-i="${idx}"><summary>${head}<div class="more-toggle">Details</div></summary>${steps(j)}</details>`;
   }
 
   function renderStar(dest) {
@@ -392,11 +392,71 @@
         : "In der nächsten Stunde keine Verbindung gefunden."}</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
-    $("res-best").innerHTML = card(rec, ctx, true);
+    state.last = { ctx, q, dest, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000) };
+    $("res-best").innerHTML = card(rec, ctx, true, 0);
     $("res-more-h").hidden = !more.length;
-    $("res-more").innerHTML = more.map((j) => card(j, ctx, false)).join("");
+    $("res-more").innerHTML = more.map((j, i) => card(j, ctx, false, i + 1)).join("");
     window.scrollTo(0, 0);
   }
+
+  // ---- Versteckt: lange auf eine Verbindung druecken -> Testfall zum Weitergeben ----
+  const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+  function testfallText(j) {
+    const L = state.last, c = L.ctx, d = L.dest;
+    const ymd = `${c.date.getFullYear()}-${String(c.date.getMonth() + 1).padStart(2, "0")}-${String(c.date.getDate()).padStart(2, "0")}`;
+    const short = (x) => `${fmt(x.leave)}–${fmt(x.arrive)} ${x.rides.map((r) => r.line).join(" › ")}`;
+    const code = Testfall.encode({
+      d: ymd, t: c.t, a: c.arrive ? 1 : 0, now: L.now, dir: state.dir, ziel: d.label,
+      from: L.q.from.map((s) => [s.name, s.walk]), to: L.q.to.map((s) => [s.name, s.walk]), av: L.q.avoid,
+      fp: data.generated, rec: Testfall.sig(L.rec), mark: Testfall.sig(j),
+    });
+    const route = state.dir === "out" ? `Zuhause → ${d.label}` : `${d.label} → Zuhause`;
+    return [
+      "Öffis-Testfall",
+      `${WD[c.date.getDay()]} ${c.date.getDate()}.${c.date.getMonth() + 1}. ${fmt(c.t)} ${c.arrive ? "Ankunft bis" : "Abfahrt ab"} · ${route}`,
+      `Empfehlung: ${short(L.rec)}`,
+      j === L.rec ? "Markiert: die Empfehlung" : `Markiert: ${short(j)}`,
+      code,
+      "Was sieht falsch aus?",
+    ].join("\n");
+  }
+
+  function toast(msg) {
+    let el = $("toast");
+    if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+    el.textContent = msg; el.classList.add("on");
+    clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("on"), 2500);
+  }
+
+  async function shareTestfall(j) {
+    const text = testfallText(j);
+    try {
+      if (navigator.share) { await navigator.share({ text }); return; }
+    } catch (e) { if (e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(text); toast("Testfall kopiert"); }
+    catch { prompt("Testfall kopieren:", text); }
+  }
+
+  let press = null, swallowClick = false;
+  const res = $("view-result");
+  res.addEventListener("pointerdown", (e) => {
+    const c = e.target.closest(".card[data-i]");
+    if (!c || e.target.closest("a") || !state.last) return;
+    const j = state.last.shown[Number(c.dataset.i)];
+    if (!j) return;
+    press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      press = null; swallowClick = true;
+      if (navigator.vibrate) navigator.vibrate(30);
+      shareTestfall(j);
+    }, 800) };
+  });
+  const cancel = () => { if (press) { clearTimeout(press.timer); press = null; } };
+  res.addEventListener("pointermove", (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel(); });
+  for (const ev of ["pointerup", "pointercancel", "scroll"]) res.addEventListener(ev, cancel, true);
+  window.addEventListener("scroll", cancel, { passive: true });
+  // der Klick nach dem langen Druecken soll keine Details auf-/zuklappen
+  res.addEventListener("click", (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  res.addEventListener("contextmenu", (e) => { if (e.target.closest(".card[data-i]") && !e.target.closest("a")) e.preventDefault(); });
 
   function setDir(dir) {
     state.dir = dir;
