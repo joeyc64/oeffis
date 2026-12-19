@@ -30,6 +30,17 @@ bekommen die Änderung beim nächsten Öffnen mit Internet.
   veröffentlicht ihn. Manuell: GitHub → Actions → „Fahrplan aktualisieren“ → „Run workflow“.
 - Lokal: `scripts/prepare.py` und `scripts/build_data.py` (Python 3, Rohdaten in `data/raw/gtfs`).
 
+## Verbindungssuche testen
+
+```
+tests/run.sh            # Plausibilität, Tempo, Vergleich der Empfehlungen mit tests/erwartet.txt
+tests/run.sh --voll     # zusätzlich: findet die Suche alles? (~20 s)
+tests/run.sh --update   # geänderte Empfehlungen nach Prüfung als neue Erwartung speichern
+```
+
+Läuft ohne Installation (JavaScriptCore von macOS, sonst Node). Die Testtage liegen in der ersten
+vollen Woche nach Fahrplanbeginn; nach einem Fahrplan-Update können sich Uhrzeiten verschieben.
+
 ## Daten und Dienste
 
 - Fahrplan: Münchner Verkehrs- und Tarifverbund (MVV), Open Data

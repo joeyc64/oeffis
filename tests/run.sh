@@ -1,0 +1,40 @@
+#!/bin/bash
+# Test der Verbindungssuche.
+#   tests/run.sh            schnelle Pruefung (Plausibilitaet, Tempo, Empfehlungen)
+#   tests/run.sh --voll     zusaetzlich Vollstaendigkeit gegen erschoepfende Einzelsuche (~30 s)
+#   tests/run.sh --update   aktuelle Empfehlungen als neue Erwartung speichern
+# Die Empfehlungen werden mit tests/erwartet.txt verglichen; Abweichungen werden angezeigt.
+# Nach einem Fahrplan-Update (montags) aendern sich Uhrzeiten: dann pruefen und mit --update uebernehmen.
+# Laeuft mit Node oder ohne Installation mit JavaScriptCore von macOS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+ARGS_JS=$(printf '"%s",' "$@")
+
+JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
+if command -v node >/dev/null; then
+  PRE='const fs=require("fs");var readText=(p)=>fs.readFileSync(p,"utf8");var out=(s)=>console.log(s);'
+  RUN=node
+elif [ -x "$JSC" ]; then
+  PRE='var readText=(p)=>readFile(p);var out=(s)=>print(s);'
+  RUN=$JSC
+else
+  echo "Weder node noch JavaScriptCore gefunden."; exit 1
+fi
+{ echo "$PRE var ARGS=[${ARGS_JS%,}];"; cat app/config.js app/router.js tests/routing.test.js; } > "$TMP/t.js"
+
+status=0
+$RUN "$TMP/t.js" > "$TMP/out.txt" 2>&1 || status=1
+sed '/---EMPFEHLUNGEN---/,/---ENDE---/d' "$TMP/out.txt"
+sed -n '/---EMPFEHLUNGEN---/,/---ENDE---/p' "$TMP/out.txt" | sed '1d;$d' > "$TMP/rec.txt"
+
+if [[ " $* " == *" --update "* ]]; then
+  cp "$TMP/rec.txt" tests/erwartet.txt; echo "Erwartung gespeichert: tests/erwartet.txt"
+elif [ -f tests/erwartet.txt ]; then
+  if diff -u tests/erwartet.txt "$TMP/rec.txt" > "$TMP/diff.txt"; then
+    echo "Empfehlungen unveraendert."
+  else
+    echo; echo "EMPFEHLUNGEN GEAENDERT (- erwartet, + jetzt):"; tail -n +3 "$TMP/diff.txt"; status=1
+  fi
+fi
+exit $status
