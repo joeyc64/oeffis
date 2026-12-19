@@ -284,6 +284,8 @@
   const boardLink = (l) => pinLink(l.board, `Einstieg: ${KIND[l.mode] || "Haltestelle"} ${l.from}`,
     `${l.from} – ${l.line} Richtung ${l.headsign}`);
   const alightLink = (l) => pinLink(l.alight, `Ausstieg: ${l.to}`, `${l.to} – Ausstieg ${l.line}`);
+  // Haltestelle, zu der man zu Fuss gegangen ist (kein Ausstieg dort)
+  const stopPin = (name) => { const s = router.stopInfo(name); return s ? pinLink(s, `Haltestelle: ${name}`, name) : ""; };
 
   // Ausgang (U-/S-Bahn -> Bus/Tram) bzw. Zugang (Bus/Tram/Standort -> U-/S-Bahn)
   const UNDER = new Set(["ubahn", "sbahn"]);
@@ -342,6 +344,8 @@
     const home = state.dir === "out";
     const li = [];
     let clock = j.leave, lastRide = null, rideNo = 0;
+    const lastRideIdx = j.legs.map((x) => x.type).lastIndexOf("ride");
+    let walkedAfter = null;   // Haltestelle, zu der man nach der letzten Fahrt gelaufen ist
     for (const [idx, l] of j.legs.entries()) {
       if (l.type === "access") {
         const note = (CONFIG.home.stops.find((s) => s.name === l.to) || {}).note;
@@ -356,13 +360,18 @@
         li.push([fmt(l.dep), `${badge(l)} Richtung ${esc(l.headsign)}<small>ab ${esc(l.from)}${gleis}${seat} · ${l.stops} Stat. bis <b class="alight">${esc(l.to)}</b>, an ${fmt(l.arr)}</small>${takt(l)}${tightHint(x, l)}${boardLink(l)}${exitHint(j, idx)}`]);
         clock = l.arr; lastRide = l;
       } else if (l.type === "walk") {
-        li.push([fmt(clock), `Umsteigen: ${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>`]);
+        if (idx > lastRideIdx) {
+          // Fussweg nach der letzten Fahrt: kein Umstieg; Ausstiegs-Pin gehoert hierher (hier steigt man aus)
+          li.push([fmt(clock), `${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>` + (home && lastRide ? alightLink(lastRide) : "")]);
+          walkedAfter = l.to;
+        } else li.push([fmt(clock), `Umsteigen: ${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>`]);
         clock += l.min;
       } else if (l.type === "egress") {
         const note = (CONFIG.home.stops.find((s) => s.name === l.from) || {}).note;
         const goal = home ? esc(state.dest.label) : "zu Hause";
         li.push([fmt(j.arrive), (l.min ? `${l.min} Min. zu Fuß – ${home ? "an " + goal : "zu Hause"}` + (!home && note ? `<small>${esc(note)}</small>` : "")
-                                        : (home ? `an ${goal}` : "zu Hause")) + (home && lastRide ? alightLink(lastRide) : "")
+                                        : (home ? `an ${goal}` : "zu Hause"))
+                                        + (!home ? "" : walkedAfter ? stopPin(walkedAfter) : lastRide ? alightLink(lastRide) : "")
                                         + (home && state.dest.poi ? pinLink(state.dest, `Ziel: ${state.dest.label}`, state.dest.label) : "")]);
       }
     }
