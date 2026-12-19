@@ -370,6 +370,64 @@ class Router {
     return { next, every };
   }
 
+  // Fahrplan einer Linie an der Einstiegshaltestelle in Fahrtrichtung (bis zur Ausstiegshaltestelle):
+  // fuer Mo-Fr, Sa, So/Feiertag je erste/letzte Abfahrt und ueblicher Takt in Zeitbloecken.
+  // Typischer Tag = haeufigste Fahrtenzahl unter allen Tagen dieser Art im Fahrplan
+  // (so verfaelschen Feiertage und Ferien nicht das Bild).
+  lineSchedule(leg) {
+    const P = this.d.patterns, sv = this.d.services;
+    const pats = [];
+    P.forEach((p) => {
+      if (p.n !== leg.line) return;
+      const i = p.s.indexOf(leg.fromSt);
+      if (i < 0 || i === p.s.length - 1 || p.s.indexOf(leg.toSt, i + 1) < 0) return;
+      pats.push([p, i]);
+    });
+    // Abfahrten eines Tages von 04:00 bis 04:00 am Folgetag (Fahrplan-Tage reichen ueber Mitternacht)
+    const depsOn = (di) => {
+      const s = new Set();
+      for (const [p, i] of pats) for (const [t0, pr, si] of p.t) {
+        const dep = t0 + p.p[pr][2 * i + 1];
+        if (sv[si][di] === "1" && dep >= 240 && dep < 1680) s.add(dep);
+        if (di + 1 < this.d.days && sv[si][di + 1] === "1" && dep < 240) s.add(dep + 1440);
+        if (di > 0 && sv[si][di - 1] === "1" && dep >= 1680) s.add(dep - 1440);
+      }
+      return [...s].sort((a, b) => a - b);
+    };
+    const BANDS = [["bis 6", 240, 360], ["6–9", 360, 540], ["9–16", 540, 960], ["16–19", 960, 1140],
+                   ["19–21", 1140, 1260], ["ab 21", 1260, Infinity]];
+    const takt = (deps, a, b) => {
+      const gaps = [];
+      for (let k = 0; k < deps.length - 1; k++) if (deps[k] >= a && deps[k] < b) gaps.push(deps[k + 1] - deps[k]);
+      const n = deps.filter((x) => x >= a && x < b).length;
+      if (!n) return null;
+      if (!gaps.length) return { n };
+      gaps.sort((x, y) => x - y);
+      // Minutenrundung im Fahrplan glaetten: 29 -> 30, 11 -> 10 (nur nahe an 5er-Schritten)
+      const nice = (v) => { const r = Math.round(v / 5) * 5; return v >= 8 && Math.abs(v - r) <= 1 ? r : v; };
+      const q = (f) => nice(gaps[Math.min(gaps.length - 1, Math.floor(f * gaps.length))]);
+      return { n, lo: q(0.25), hi: q(0.75), med: q(0.5) };
+    };
+    const kinds = [["Mo–Fr", [2, 3, 4]], ["Sa", [6]], ["So/Feiertag", [0]]];
+    const days = kinds.map(([label, wds]) => {
+      const lists = [];
+      for (let di = 1; di < this.d.days - 1; di++) {
+        const d = new Date(this.start.getFullYear(), this.start.getMonth(), this.start.getDate() + di);
+        if (wds.includes(d.getDay())) lists.push(depsOn(di));
+      }
+      const freq = new Map();
+      for (const l of lists) freq.set(l.length, (freq.get(l.length) || 0) + 1);
+      const mode = [...freq].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0];
+      const deps = mode ? lists.find((l) => l.length === mode[0]) : [];
+      return { label, first: deps[0], last: deps[deps.length - 1], n: deps.length,
+               bands: BANDS.map(([name, a, b]) => ({ name, t: takt(deps, a, b) })) };
+    });
+    // Zeitbloecke, in denen an keinem Tag etwas faehrt, weglassen
+    const keep = BANDS.map((_, k) => days.some((d) => d.bands[k].t));
+    for (const d of days) d.bands = d.bands.filter((_, k) => keep[k]);
+    return { line: leg.line, mode: leg.mode, from: leg.from, headsign: leg.headsign, days };
+  }
+
   earliest(tr, p, pos, t) {
     // erste Fahrt mit Abfahrt an pos >= t
     let lo = 0, hi = tr.length;

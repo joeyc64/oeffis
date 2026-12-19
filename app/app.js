@@ -194,9 +194,56 @@
     }, 350);
   }
 
+  // Liniensymbole: Antippen zeigt den Fahrplan der Linie an dieser Haltestelle in Fahrtrichtung
+  let legReg = [];
   function badge(r) {
     const cls = r.mode === "ubahn" ? `ubahn ${r.line}` : r.mode;
-    return `<span class="ln ${esc(cls)}">${esc(r.line)}</span>`;
+    legReg.push(r);
+    return `<span class="ln ${esc(cls)}" data-leg="${legReg.length - 1}" role="button" tabindex="0" ` +
+      `aria-label="Fahrplan ${esc(r.line)} ab ${esc(r.from)}">${esc(r.line)}</span>`;
+  }
+
+  function taktTxt(t) {
+    if (!t) return "–";
+    if (t.med == null) return t.n === 1 ? "1 Fahrt" : `${t.n} Fahrten`;
+    return t.lo === t.hi ? `alle ${t.med}′` : `alle ${t.lo}–${t.hi}′`;
+  }
+
+  function closeLinePop() {
+    const p = $("linepop");
+    if (p) p.remove();
+  }
+
+  function openLinePop(el) {
+    const l = legReg[Number(el.dataset.leg)];
+    if (!l) return;
+    const wasOpen = $("linepop") && $("linepop").dataset.leg === el.dataset.leg;
+    closeLinePop();
+    if (wasOpen) return;
+    const s = router.lineSchedule(l);
+    const D = s.days, f = router.followUps(state.when, l, 3);
+    const row = (name, cells) => `<tr><th>${name}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+    const tm = (x) => (x == null ? "–" : fmt(x));
+    const rows = [
+      row("erste", D.map((d) => tm(d.first))),
+      ...D[0].bands.map((b, k) => row(b.name, D.map((d) => taktTxt(d.bands[k].t)))),
+      row("letzte", D.map((d) => tm(d.last))),
+    ];
+    const pop = document.createElement("div");
+    pop.id = "linepop"; pop.dataset.leg = el.dataset.leg; pop.setAttribute("role", "dialog");
+    pop.innerHTML = `<div class="lp-head">${el.outerHTML.replace(/ data-leg="\d+"| role="button"| tabindex="0"/g, "")}
+        <span>ab <b>${esc(s.from)}</b><br>Richtung ${esc(s.headsign)}</span>
+        <button class="lp-x" aria-label="Schließen">✕</button></div>
+      <table><thead><tr><th></th>${D.map((d) => `<th>${d.label}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
+      ${f.next.length ? `<p class="lp-next">Nach dieser: ${f.next.map(fmt).join(", ")}</p>` : `<p class="lp-next">Letzte Fahrt an diesem Tag</p>`}
+      <p class="lp-note">Typischer Tag laut Fahrplan; Ferien und Feiertage können abweichen.</p>`;
+    document.body.appendChild(pop);
+    // unter dem Symbol, sonst darueber; immer im sichtbaren Bereich
+    const r = el.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth, vw = window.innerWidth, vh = window.innerHeight;
+    const top = r.bottom + 8 + h <= vh ? r.bottom + 8 : Math.max(8, r.top - 8 - h);
+    pop.style.top = top + "px";
+    pop.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8) + "px";
+    pop.querySelector(".lp-x").onclick = closeLinePop;
   }
 
   function summaryLine(j) {
@@ -393,6 +440,7 @@
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
     state.last = { ctx, q, dest, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000) };
+    legReg = []; closeLinePop();
     $("res-best").innerHTML = card(rec, ctx, true, 0);
     $("res-more-h").hidden = !more.length;
     $("res-more").innerHTML = more.map((j, i) => card(j, ctx, false, i + 1)).join("");
@@ -456,6 +504,23 @@
   window.addEventListener("scroll", cancel, { passive: true });
   // der Klick nach dem langen Druecken soll keine Details auf-/zuklappen
   res.addEventListener("click", (e) => { if (swallowClick) { swallowClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  // Antippen eines Liniensymbols: Fahrplan-Fenster statt Karte auf-/zuklappen
+  res.addEventListener("click", (e) => {
+    const b = e.target.closest(".ln[data-leg]");
+    if (!b || e.defaultPrevented) return;
+    e.preventDefault(); e.stopPropagation();
+    openLinePop(b);
+  }, true);
+  res.addEventListener("keydown", (e) => {
+    const b = e.target.closest(".ln[data-leg]");
+    if (b && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openLinePop(b); }
+  });
+  document.addEventListener("click", (e) => {
+    if ($("linepop") && !e.target.closest("#linepop") && !e.target.closest(".ln[data-leg]")) closeLinePop();
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLinePop(); });
+  window.addEventListener("scroll", closeLinePop, { passive: true });
+  window.addEventListener("resize", closeLinePop);
   res.addEventListener("contextmenu", (e) => { if (e.target.closest(".card[data-i]") && !e.target.closest("a")) e.preventDefault(); });
 
   function setDir(dir) {
@@ -472,6 +537,7 @@
   $("dir-out").onclick = () => setDir("out");
   $("dir-back").onclick = () => setDir("back");
   $("back").onclick = $("back2").onclick = () => {
+    closeLinePop();
     $("view-result").hidden = true; $("view-pick").hidden = false; window.scrollTo(0, 0);
   };
   const resetNow = () => { state.day = 0; state.time = null; state.arrive = false; };
