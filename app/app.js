@@ -84,18 +84,57 @@
   }
   const gpsDest = (lat, lon) => placeDest(lat, lon, "Mein Standort", { gps: true });
 
+  // ---- Start und Ziel ----
+  // state.dest = gewaehlter Ort (Kachel/Suche); die andere Seite ist Zuhause oder state.other ("Start/Ziel aendern").
+  // dir "out": andere Seite -> dest, "back": dest -> andere Seite.
+  const HOME = { id: "home", label: CONFIG.home.label || "Zuhause", home: true, stops: CONFIG.home.stops };
+  function ends() {
+    const other = state.other || HOME;
+    return state.dir === "out" ? { from: other, to: state.dest } : { from: state.dest, to: other };
+  }
+  // Auswahl auf der Startseite: normal neues Ziel; im Modus "andere Seite waehlen" die andere Seite
+  function choose(d) {
+    if (state.picking) {
+      state.picking = false;
+      state.other = d && d.home ? null : d;
+      renderTiles();
+      show(state.dest);
+    } else {
+      state.other = null;
+      show(d);
+    }
+  }
+  function startPicking() {
+    state.picking = true;
+    closeLinePop();
+    renderTiles();
+    $("view-result").hidden = true; $("view-pick").hidden = false; window.scrollTo(0, 0);
+  }
+  function cancelPicking() {
+    state.picking = false;
+    renderTiles();
+    $("view-pick").hidden = true; $("view-result").hidden = false;
+  }
+
   function renderTiles() {
-    $("pick-hint").textContent = state.dir === "out" ? "Wohin geht's?" : "Wo seid ihr gerade?";
+    const pk = state.picking;
+    $("pick-hint").textContent = pk
+      ? (state.dir === "out" ? `Start wählen für → ${state.dest.label}` : `Ziel wählen ab ${state.dest.label}`)
+      : state.dir === "out" ? "Wohin geht's?" : "Wo seid ihr gerade?";
+    $("pick-cancel").hidden = !pk;
     const tiles = [];
-    if (state.dir === "back") tiles.push(`<button class="tile gps" data-gps="1">📍 Von meinem Standort</button>`);
+    if (pk) tiles.push(`<button class="tile home" data-home="1">🏠 ${esc(HOME.label)}</button>`);
+    if (pk || state.dir === "back")
+      tiles.push(`<button class="tile gps" data-gps="1">📍 ${pk ? "Mein Standort" : "Von meinem Standort"}</button>`);
     for (const d of CONFIG.destinations) tiles.push(`<button class="tile" data-id="${d.id}">${esc(d.label)}</button>`);
     favs().forEach((f, i) => tiles.push(`<button class="tile fav" data-fav="${i}">${esc(typeof f === "string" ? f : (f.icon || "") + " " + f.name)}</button>`));
     $("tiles").innerHTML = tiles.join("");
     for (const b of $("tiles").querySelectorAll(".tile")) b.onclick = () => {
       if (!planner) return;
-      if (b.dataset.gps) locate();
-      else if (b.dataset.fav) show(favDest(favs()[Number(b.dataset.fav)]));
-      else show(CONFIG.destinations.find((d) => d.id === b.dataset.id));
+      if (b.dataset.home) choose(HOME);
+      else if (b.dataset.gps) locate();
+      else if (b.dataset.fav) choose(favDest(favs()[Number(b.dataset.fav)]));
+      else choose(CONFIG.destinations.find((d) => d.id === b.dataset.id));
     };
   }
 
@@ -108,7 +147,7 @@
     navigator.geolocation.getCurrentPosition((pos) => {
       $("status").hidden = true;
     renderWhen();
-      show(gpsDest(pos.coords.latitude, pos.coords.longitude));
+      choose(gpsDest(pos.coords.latitude, pos.coords.longitude));
     }, (err) => {
       $("status").textContent = err.code === 1
         ? "Kein Zugriff auf den Standort. In den iPhone-Einstellungen unter Datenschutz → Ortungsdienste erlauben."
@@ -158,7 +197,7 @@
 
   function pickPoi(f) {
     $("q").value = ""; $("q").blur(); renderSugg();
-    show(placeDest(f.lat, f.lon, f.name, { poi: f }));
+    choose(placeDest(f.lat, f.lon, f.name, { poi: f }));
   }
 
   function renderSugg() {
@@ -174,7 +213,7 @@
     const draw = (poiHtml) => {
       $("sugg").innerHTML = stopsHtml + poiHtml;
       for (const b of $("sugg").querySelectorAll("button[data-stop]")) b.onclick = () => {
-        $("q").value = ""; $("q").blur(); renderSugg(); show(stopDest(b.dataset.stop));
+        $("q").value = ""; $("q").blur(); renderSugg(); choose(stopDest(b.dataset.stop));
       };
       for (const b of $("sugg").querySelectorAll("button[data-poi]")) b.onclick = () => pickPoi(poiHits[Number(b.dataset.poi)]);
     };
@@ -304,10 +343,10 @@
     const prev = rides[ri - 1], next = rides[ri + 1];
     let out = "";
     // Zugang: vom vorherigen Ausstieg an der Oberflaeche oder vom eigenen Standort
-    const d = state.dest;
+    const E = ends(), a = E.from, d = E.to;
     let from = prev && !UNDER.has(prev.mode) ? { pt: prev.alight, what: `vom Ausstieg ${prev.line}` } : null;
-    if (!prev && d && d.place && state.dir === "back")
-      from = { pt: { lat: d.lat, lon: d.lon }, what: d.gps ? "von deinem Standort" : `von ${esc(d.label)}` };
+    if (!prev && a && a.place)
+      from = { pt: { lat: a.lat, lon: a.lon }, what: a.gps ? "von deinem Standort" : `von ${esc(a.label)}` };
     if (from) {
       const e = router.exitFor(l.board, from.pt);
       const st = e && streetTxt(e.street, l.from);
@@ -322,7 +361,7 @@
         pinLink(e, "Ausgang in Karten", `Ausgang ${l.to}${e.street ? " – " + e.street : ""}`);
     }
     // Ausgang zum gesuchten Ort (letzte Fahrt mit U-/S-Bahn)
-    if (!next && d && d.place && !d.gps && state.dir === "out") {
+    if (!next && d && d.place && !d.gps) {
       const e = router.exitFor(l.alight, { lat: d.lat, lon: d.lon });
       const st = e && streetTxt(e.street, l.to);
       if (e) out += `<small class="exit">⬆ ${st ? "Ausgang" + st : "Passender Ausgang"} · ${roundM(e.dist)} m bis ${esc(d.label)}</small>` +
@@ -341,17 +380,16 @@
   }
 
   function steps(j) {
-    const home = state.dir === "out";
+    const { from: A, to: B } = ends();
     const li = [];
     let clock = j.leave, lastRide = null, rideNo = 0;
     const lastRideIdx = j.legs.map((x) => x.type).lastIndexOf("ride");
     let walkedAfter = null;   // Haltestelle, zu der man nach der letzten Fahrt gelaufen ist
     for (const [idx, l] of j.legs.entries()) {
       if (l.type === "access") {
-        const note = (CONFIG.home.stops.find((s) => s.name === l.to) || {}).note;
-        const what = home ? `${l.min} Min. zu Fuß bis <b>${esc(l.to)}</b>`
-                          : (l.min ? `${l.min} Min. zu Fuß bis <b>${esc(l.to)}</b>` : `Ab <b>${esc(l.to)}</b>`);
-        li.push([fmt(clock), what + (home && note ? `<small>${esc(note)}</small>` : "")]);
+        const note = A.home && (CONFIG.home.stops.find((s) => s.name === l.to) || {}).note;
+        const what = A.home || l.min ? `${l.min} Min. zu Fuß bis <b>${esc(l.to)}</b>` : `Ab <b>${esc(l.to)}</b>`;
+        li.push([fmt(clock), what + (note ? `<small>${esc(note)}</small>` : "")]);
       } else if (l.type === "ride") {
         const gleis = l.board && l.board.label ? `, ${esc(l.board.label)}` : "";
         const seat = l.startsHere && l.mode !== "bus" ? ` · <span class="seat">startet hier – Sitzplatz</span>` : "";
@@ -362,17 +400,16 @@
       } else if (l.type === "walk") {
         if (idx > lastRideIdx) {
           // Fussweg nach der letzten Fahrt: kein Umstieg; Ausstiegs-Pin gehoert hierher (hier steigt man aus)
-          li.push([fmt(clock), `${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>` + (home && lastRide ? alightLink(lastRide) : "")]);
+          li.push([fmt(clock), `${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>` + (!B.home && lastRide ? alightLink(lastRide) : "")]);
           walkedAfter = l.to;
         } else li.push([fmt(clock), `Umsteigen: ${l.min} Min. zu Fuß zu <b>${esc(l.to)}</b>`]);
         clock += l.min;
       } else if (l.type === "egress") {
-        const note = (CONFIG.home.stops.find((s) => s.name === l.from) || {}).note;
-        const goal = home ? esc(state.dest.label) : "zu Hause";
-        li.push([fmt(j.arrive), (l.min ? `${l.min} Min. zu Fuß – ${home ? "an " + goal : "zu Hause"}` + (!home && note ? `<small>${esc(note)}</small>` : "")
-                                        : (home ? `an ${goal}` : "zu Hause"))
-                                        + (!home ? "" : walkedAfter ? stopPin(walkedAfter) : lastRide ? alightLink(lastRide) : "")
-                                        + (home && state.dest.poi ? pinLink(state.dest, `Ziel: ${state.dest.label}`, state.dest.label) : "")]);
+        const note = B.home && (CONFIG.home.stops.find((s) => s.name === l.from) || {}).note;
+        const goal = B.home ? "zu Hause" : "an " + esc(B.label);
+        li.push([fmt(j.arrive), (l.min ? `${l.min} Min. zu Fuß – ${goal}` : goal) + (note ? `<small>${esc(note)}</small>` : "")
+                                        + (B.home ? "" : walkedAfter ? stopPin(walkedAfter) : lastRide ? alightLink(lastRide) : "")
+                                        + (B.poi ? pinLink(B, `Ziel: ${B.label}`, B.label) : "")]);
       }
     }
     return `<ol class="steps">${li.map(([t, d]) => `<li><span class="t">${t}</span><span class="d">${d}</span></li>`).join("")}</ol>`;
@@ -405,31 +442,45 @@
     if (!planner || !dest) return;
     state.dest = dest;
     renderStar(dest);
-    const extraStops = dest.stops.filter((s) => s.name !== dest.stop);
-    $("res-near").hidden = !(dest.stop || dest.place) || !extraStops.length;
-    $("res-near").textContent = dest.place
-      ? "Haltestellen in der Nähe: " + dest.stops.slice(0, 6).map((s) => `${s.name} (${s.walk}′)`).join(", ")
-      : "Inkl. Nachbarhaltestellen: " + extraStops.map((s) => `${s.name} (${s.walk}′)`).join(", ");
-    if (dest.place && !dest.stops.length) {
+    const E = ends();
+    // Nachbarhaltestellen von Start und Ziel (ausser Zuhause und festen Zielen)
+    const nearTxt = (d) => {
+      if (!(d.stop || d.place)) return "";
+      const extra = d.stops.filter((s) => s.name !== d.stop);
+      if (!extra.length) return "";
+      const list = (d.place ? d.stops.slice(0, 6) : extra).map((s) => `${s.name} (${s.walk}′)`).join(", ");
+      return (d.place ? `Haltestellen bei ${d.label}: ` : `${d.label} inkl. Nachbarhaltestellen: `) + list;
+    };
+    const near = [E.from, E.to].map(nearTxt).filter(Boolean);
+    $("res-near").hidden = !near.length;
+    $("res-near").textContent = near.join(" · ");
+    // "Von: Zuhause ✎" bzw. "Nach: Zuhause ✎" und Tauschen
+    const other = state.dir === "out" ? E.from : E.to;
+    $("res-ends").innerHTML = `${state.dir === "out" ? "Von" : "Nach"}: <button id="end-edit" class="end-edit">${esc(other.label)} ✎</button>` +
+      `<button id="end-swap" class="end-swap" aria-label="Start und Ziel tauschen">⇅</button>`;
+    // Tabs "Von Zuhause"/"Nach Hause" nur markieren, wenn die andere Seite wirklich Zuhause ist
+    $("dir-out").classList.toggle("on", !state.other && state.dir === "out");
+    $("dir-back").classList.toggle("on", !state.other && state.dir === "back");
+    $("end-edit").onclick = startPicking;
+    $("end-swap").onclick = () => { setDir(state.dir === "out" ? "back" : "out", true); };
+    if ([E.from, E.to].some((d) => d.place && !d.stops.length)) {
       $("res-best").innerHTML = `<div class="card">Keine Haltestelle in der Nähe gefunden.</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
     const ctx = nowParts();
     state.when = ctx.date;
     $("view-pick").hidden = true; $("view-result").hidden = false;
-    $("res-title").textContent = state.dir === "out" ? `→ ${dest.label}` : `${dest.label} → Zuhause`;
+    $("res-title").textContent = E.from.home ? `→ ${E.to.label}` : E.to.home ? `${E.from.label} → Zuhause` : `${E.from.label} → ${E.to.label}`;
     const dayTxt = ctx.date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
     $("res-sub").textContent = `${ctx.arrive ? "Ankunft bis " + fmt(ctx.t) : ctx.isNow ? "Jetzt" : "Abfahrt ab " + fmt(ctx.t)}, ${dayTxt}`;
     if (!router.coversDate(ctx.date)) {
       $("res-best").innerHTML = `<div class="card">Für dieses Datum ist kein Fahrplan geladen.</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
-    const out = state.dir === "out";
+    // gemiedene Verkehrsmittel: Rueckweg-Regel des Starts (z.B. SAP Garden ohne Tram), Hinweg-Regel des Ziels
     const q = {
-      date: ctx.date, t: ctx.t,
-      from: out ? CONFIG.home.stops : dest.stops,
-      to: out ? dest.stops : CONFIG.home.stops,
-      avoid: out ? dest.outAvoid || [] : dest.returnAvoid || [],
+      date: ctx.date, t: ctx.t, from: E.from.stops, to: E.to.stops,
+      avoid: [...new Set([...(E.from.returnAvoid || []), ...(E.to.outAvoid || [])])],
     };
     let opts, rec, more;
     if (ctx.arrive) {
@@ -448,7 +499,7 @@
         : "In der nächsten Stunde keine Verbindung gefunden."}</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
-    state.last = { ctx, q, dest, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000) };
+    state.last = { ctx, q, dest, ends: E, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000) };
     legReg = []; closeLinePop();
     $("res-best").innerHTML = card(rec, ctx, true, 0);
     $("res-more-h").hidden = !more.length;
@@ -459,15 +510,15 @@
   // ---- Versteckt: lange auf eine Verbindung druecken -> Testfall zum Weitergeben ----
   const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
   function testfallText(j) {
-    const L = state.last, c = L.ctx, d = L.dest;
+    const L = state.last, c = L.ctx, d = L.dest, E = L.ends;
     const ymd = `${c.date.getFullYear()}-${String(c.date.getMonth() + 1).padStart(2, "0")}-${String(c.date.getDate()).padStart(2, "0")}`;
     const short = (x) => `${fmt(x.leave)}–${fmt(x.arrive)} ${x.rides.map((r) => r.line).join(" › ")}`;
     const code = Testfall.encode({
-      d: ymd, t: c.t, a: c.arrive ? 1 : 0, now: L.now, dir: state.dir, ziel: d.label,
+      d: ymd, t: c.t, a: c.arrive ? 1 : 0, now: L.now, dir: state.dir, start: E.from.label, ziel: E.to.label,
       from: L.q.from.map((s) => [s.name, s.walk]), to: L.q.to.map((s) => [s.name, s.walk]), av: L.q.avoid,
       fp: data.generated, rec: Testfall.sig(L.rec), mark: Testfall.sig(j),
     });
-    const route = state.dir === "out" ? `Zuhause → ${d.label}` : `${d.label} → Zuhause`;
+    const route = `${E.from.label} → ${E.to.label}`;
     return [
       "Öffis-Testfall",
       `${WD[c.date.getDay()]} ${c.date.getDate()}.${c.date.getMonth() + 1}. ${fmt(c.t)} ${c.arrive ? "Ankunft bis" : "Abfahrt ab"} · ${route}`,
@@ -532,7 +583,9 @@
   window.addEventListener("resize", closeLinePop);
   res.addEventListener("contextmenu", (e) => { if (e.target.closest(".card[data-i]") && !e.target.closest("a")) e.preventDefault(); });
 
-  function setDir(dir) {
+  function setDir(dir, keepOther = false) {
+    if (!keepOther) state.other = null;
+    state.picking = false;
     state.dir = dir;
     $("dir-out").classList.toggle("on", dir === "out");
     $("dir-back").classList.toggle("on", dir === "back");
@@ -545,8 +598,14 @@
 
   $("dir-out").onclick = () => setDir("out");
   $("dir-back").onclick = () => setDir("back");
+  $("pick-cancel").onclick = cancelPicking;
   $("back").onclick = $("back2").onclick = () => {
     closeLinePop();
+    // zurueck zur Startseite: andere Seite wieder Zuhause, Tab passend markieren
+    state.picking = false; state.other = null;
+    $("dir-out").classList.toggle("on", state.dir === "out");
+    $("dir-back").classList.toggle("on", state.dir === "back");
+    renderTiles();
     $("view-result").hidden = true; $("view-pick").hidden = false; window.scrollTo(0, 0);
   };
   const resetNow = () => { state.day = 0; state.time = null; state.arrive = false; };

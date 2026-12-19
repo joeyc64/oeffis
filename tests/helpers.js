@@ -56,7 +56,7 @@ function fallQuery(o) {
   const stops = (a) => a.map(([name, walk]) => ({ name, walk }));
   return { date, t: o.t, arrive: !!o.a, from: stops(o.from), to: stops(o.to), avoid: o.av || [],
            label: `${WD[(date.getDay() + 6) % 7]} ${o.d.slice(8)}.${o.d.slice(5, 7)}. ${fmt(o.t)} ` +
-                  `${o.dir === "out" ? "Zuhause → " + o.ziel : o.ziel + " → Zuhause"}${o.a ? " (Ankunft bis)" : ""}` };
+                  `${o.start ? o.start + " → " + o.ziel : o.dir === "out" ? "Zuhause → " + o.ziel : o.ziel + " → Zuhause"}${o.a ? " (Ankunft bis)" : ""}` };
 }
 
 // wie die App rechnet: Verbindungen + Empfehlung (+ Protokoll der Rangfolge)

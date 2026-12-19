@@ -10,6 +10,9 @@ Zielen und zurück, nach unseren eigenen Regeln. Läuft im Browser und offline a
 3. Ab dann wie eine App starten. Der Fahrplan ist auf dem Gerät gespeichert und funktioniert
    auch ohne Netz. Nur die Ortssuche (Restaurants, Adressen) und Apple Karten brauchen Internet.
 
+**Von woanders nach woanders:** Im Ergebnis auf „Von: Zuhause ✎“ (bzw. „Nach: Zuhause ✎“) tippen und
+einen anderen Start oder ein anderes Ziel wählen, auch den eigenen Standort. ⇅ tauscht Start und Ziel.
+
 ## Einstellungen ändern
 
 Alles steht in **`app/config.js`** (mit Kommentaren):
