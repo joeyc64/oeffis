@@ -20,10 +20,10 @@ Fr 22:15 SAP Garden →
   ★ los 22:20 an 23:19, 1× um, Geh 35'  U1 22:35 Westfriedhof→Hauptbahnhof (U, Tram) | U4 22:51 Hauptbahnhof (U, Tram)→Böhmerwaldplatz
     → meidet Tram · 3 Min. später als die schnellste
 So 23:30 Backstage →
-  ★ los 23:33 an 00:29, 1× um, Geh 32'  16 23:45 Steubenplatz→Hauptbahnhof (U, Tram) | U4 00:01 Hauptbahnhof (U, Tram)→Böhmerwaldplatz
+  ★ los 23:34 an 00:29, 1× um, Geh 33'  19 23:47 Lautensackstraße→Hauptbahnhof (U, Tram) | U4 00:01 Hauptbahnhof (U, Tram)→Böhmerwaldplatz
     → ohne S-Bahn · 10 Min. später als die schnellste
 Mo 17:30 → Werksviertel
-  ★ los 17:32 an 17:55, 0× um, Geh 12'  64 17:37 Moselstraße→Ostbahnhof
+  ★ los 17:32 an 17:53, 0× um, Geh 10'  64 17:37 Moselstraße→Ostbahnhof
     → Schnellste Verbindung
 So 15:00 → Haus der Kunst
   ★ los 15:01 an 15:38, 1× um, Geh 7'  64 15:06 Moselstraße→Ostbahnhof | 100 15:27 Ostbahnhof→Nationalmuseum/Haus der Kunst
@@ -42,7 +42,10 @@ Mi 19:30 → Backstage (Ankunft bis)
     → ohne S-Bahn · 15 Min. früher los
 Fr 09:00 → Haus der Kunst (Ankunft bis)
   ★ los 08:16 an 08:42, 1× um, Geh 7'  64 08:21 Moselstraße→Grillparzerstraße | 100 08:34 Grillparzerstraße→Nationalmuseum/Haus der Kunst
-    → 13 Min. weniger zu Fuß · 8 Min. früher los
+    → 18 Min. weniger zu Fuß · 8 Min. früher los
 Fall So 27.12. 15:00 Zuhause → Kuchentratsch  [Kuchentratsch (Theresienhöhe 30): 64 → 62 statt U5 mit 17 Min. Fußweg]
   ★ los 15:01 an 15:53, 1× um, Geh 7'  64 15:06 Moselstraße→Ostbahnhof | 62 15:21 Ostbahnhof→Hans-Fischer-Straße
     → 10 Min. weniger zu Fuß, sicherer Anschluss · 13 Min. später als die schnellste
+Fall Sa 19.12. 15:46 Werksviertel → Münchner Freiheit  [Werksviertel → Münchner Freiheit: zu Fuß zum Ostbahnhof, dann 54 (nicht 190 und zurück)]
+  ★ los 15:55 an 16:21, 0× um, Geh 5'  54 16:00 Ostbahnhof→Münchner Freiheit
+    → ohne Umstieg · 12 Min. später als die schnellste

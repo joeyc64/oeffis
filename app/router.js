@@ -490,6 +490,17 @@ class Planner {
     return out;
   }
 
+  // Start/Ziel um Nachbarhaltestellen in Gehweite ergaenzen (z.B. Ostbahnhof Friedenstrasse -> Ostbahnhof):
+  // die Suche kennt Fusswege sonst nur nach einer Fahrt. Gehzeit ohne den Umsteigepuffer der Fusswege (2 Min.).
+  withFoot(ends) {
+    const best = new Map(ends.map((e) => [e.st, e]));
+    for (const e of ends) for (const [nb, m] of this.r.foot[e.st]) {
+      const walk = e.walk + Math.max(1, m - 2), cur = best.get(nb);
+      if (!cur || walk < cur.walk) best.set(nb, { st: nb, walk, name: e.name });
+    }
+    return [...best.values()];
+  }
+
   isLate(min) {
     const m = ((min % 1440) + 1440) % 1440;
     return m >= this.c.rules.lateFrom || m < this.c.rules.lateUntil;
@@ -529,7 +540,7 @@ class Planner {
 
   // ---- Alle sinnvollen Verbindungen mit Losgehen ab t in einem Zeitfenster ----
   options({ date, t, from, to, window = 60, avoid = [] }) {
-    const origins = this.resolve(from), targets = this.resolve(to);
+    const origins = this.withFoot(this.resolve(from)), targets = this.withFoot(this.resolve(to));
     const MODE = { tram: "Tram", bus: "Bus", ubahn: "U-Bahn", sbahn: "S-Bahn", zug: "Zug" };
     this._avoidName = avoid.map((m) => MODE[m] || m).join("/");
     // Eine Suche, die neben Ankunft und Umstiegen auch Gehzeit, S-Bahn, Bus spaetabends
