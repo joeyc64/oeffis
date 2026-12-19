@@ -23,7 +23,7 @@ So 23:30 Backstage →
   ★ los 23:33 an 00:29, 1× um, Geh 32'  16 23:45 Steubenplatz→Hauptbahnhof (U, Tram) | U4 00:01 Hauptbahnhof (U, Tram)→Böhmerwaldplatz
     → ohne S-Bahn · 10 Min. später als die schnellste
 Mo 17:30 → Werksviertel
-  ★ los 17:32 an 17:56, 0× um, Geh 13'  64 17:37 Moselstraße→Ostbahnhof
+  ★ los 17:32 an 17:55, 0× um, Geh 12'  64 17:37 Moselstraße→Ostbahnhof
     → Schnellste Verbindung
 So 15:00 → Haus der Kunst
   ★ los 15:01 an 15:38, 1× um, Geh 7'  64 15:06 Moselstraße→Ostbahnhof | 100 15:27 Ostbahnhof→Nationalmuseum/Haus der Kunst

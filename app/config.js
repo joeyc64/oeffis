@@ -30,9 +30,9 @@ const CONFIG = {
     { id: "ost", label: "Ostbahnhof", stops: [
       { name: "Ostbahnhof", walk: 0 },
       { name: "Ostbahnhof Friedenstraße", walk: 3 } ] },
-    { id: "werk", label: "Werksviertel", stops: [
-      { name: "Ostbahnhof", walk: 8 },
-      { name: "Ostbahnhof Friedenstraße", walk: 5 } ] },
+    // Werksviertel = Haltestelle Ostbahnhof Friedenstrasse; der Fussweg vom Ostbahnhof
+    // (durch den Bahnhof) wird von der Suche automatisch ergaenzt
+    { id: "werk", label: "Werksviertel", stops: [{ name: "Ostbahnhof Friedenstraße", walk: 0 }] },
     { id: "backstage", label: "Backstage", stops: [
       { name: "Hirschgarten", walk: 6 },
       { name: "Steubenplatz", walk: 12 } ] },
