@@ -209,9 +209,52 @@
     return out;
   }
 
+  // ---- zuletzt gesucht (nur auf diesem Geraet): Haltestellen-Namen bzw. Orte mit Koordinaten ----
+  const RECENT_KEY = "oeffis.recent";
+  const recent = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY)) || []; } catch { return []; } };
+  const saveRecent = (r) => localStorage.setItem(RECENT_KEY, JSON.stringify(r));
+  function addRecent(x) {
+    const k = favKey(x);
+    saveRecent([x, ...recent().filter((r) => favKey(r) !== k)].slice(0, 6));
+  }
+  // die letzten drei, ohne gemerkte Favoriten (die sind schon Kacheln) und ohne verschwundene Haltestellen
+  function shownRecent() {
+    const fk = new Set(favs().map(favKey));
+    return recent().filter((r) => !fk.has(favKey(r)) && (typeof r !== "string" || (router && router.stopInfo(r)))).slice(0, 3);
+  }
+
   function pickPoi(f) {
     $("q").value = ""; $("q").blur(); renderSugg();
+    addRecent(f);
     choose(placeDest(f.lat, f.lon, f.name, { poi: f }));
+  }
+  function pickStop(name) {
+    $("q").value = ""; $("q").blur(); renderSugg();
+    addRecent(name);
+    choose(stopDest(name));
+  }
+
+  // Suchfeld leer und angetippt: "Zuletzt gesucht"
+  let qFocus = false;
+  function renderRecent() {
+    const list = shownRecent();
+    const show = qFocus && !$("q").value.trim() && router && list.length > 0;
+    $("sugg").hidden = !show; $("pick-tiles").hidden = !!show;
+    if (!show) return;
+    $("sugg").innerHTML = `<li class="sec">Zuletzt gesucht</li>` + list.map((r, i) => `<li class="rec">` +
+      (typeof r === "string"
+        ? `<button data-rec="${i}">🚏 ${esc(r)}</button>`
+        : `<button data-rec="${i}" class="poi"><span>${r.icon || "📍"} ${esc(r.name)}</span>${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</button>`) +
+      `<button class="rec-x" data-recx="${i}" aria-label="Aus „Zuletzt gesucht“ entfernen">✕</button></li>`).join("");
+    for (const b of $("sugg").querySelectorAll("button[data-rec]")) b.onclick = () => {
+      const r = list[Number(b.dataset.rec)];
+      if (typeof r === "string") pickStop(r); else pickPoi(r);
+    };
+    for (const b of $("sugg").querySelectorAll("button[data-recx]")) b.onclick = () => {
+      const k = favKey(list[Number(b.dataset.recx)]);
+      saveRecent(recent().filter((r) => favKey(r) !== k));
+      $("q").focus(); qFocus = true; renderRecent();
+    };
   }
 
   function renderSugg() {
@@ -220,16 +263,14 @@
     $("sugg").hidden = !active; $("pick-tiles").hidden = !!active;
     renderReset();
     clearTimeout(poiTimer);
-    if (!active) return;
+    if (!active) { renderRecent(); return; }
     const hits = router.searchStops(q, 5);
     const stopsHtml = hits.length
       ? `<li class="sec">Haltestellen</li>` + hits.map((h) => `<li><button data-stop="${esc(h.name)}">🚏 ${esc(h.name)}</button></li>`).join("")
       : "";
     const draw = (poiHtml) => {
       $("sugg").innerHTML = stopsHtml + poiHtml;
-      for (const b of $("sugg").querySelectorAll("button[data-stop]")) b.onclick = () => {
-        $("q").value = ""; $("q").blur(); renderSugg(); choose(stopDest(b.dataset.stop));
-      };
+      for (const b of $("sugg").querySelectorAll("button[data-stop]")) b.onclick = () => pickStop(b.dataset.stop);
       for (const b of $("sugg").querySelectorAll("button[data-poi]")) b.onclick = () => pickPoi(poiHits[Number(b.dataset.poi)]);
     };
     if (q.trim().length < 3) { draw(hits.length ? "" : `<li class="none">Weiter tippen …</li>`); return; }
@@ -666,6 +707,12 @@
   });
   renderWhen();
   $("q").oninput = renderSugg;
+  $("q").onfocus = () => { qFocus = true; renderSugg(); };
+  // kurz warten: ein Tipp auf einen Vorschlag nimmt dem Feld den Fokus, bevor der Klick ankommt
+  $("q").onblur = () => setTimeout(() => {
+    if (document.activeElement === $("q")) return;
+    qFocus = false; if (!$("q").value.trim()) renderSugg();
+  }, 250);
   renderTiles();
 
   // ---- Version + Neu laden (ganz unten) ----

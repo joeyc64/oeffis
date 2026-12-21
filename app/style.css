@@ -118,6 +118,10 @@ details summary::-webkit-details-marker { display: none; }
 .sugg .sec { padding: 8px 14px 4px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase;
   letter-spacing: .05em; background: var(--bg); border-bottom: 1px solid var(--line); }
 .sugg button.poi small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.sugg li.rec { display: flex; border-bottom: 1px solid var(--line); }
+.sugg li.rec:last-child { border-bottom: 0; }
+.sugg li.rec button { border-bottom: 0; }
+.sugg li.rec .rec-x { width: auto; flex: none; color: var(--muted); padding: 13px 16px; font-size: 15px; }
 .why { font-size: 13px; color: var(--muted); margin: -2px 0 6px; }
 .seat { color: var(--accent); }
 .steps .d small.warn { color: var(--warn); font-weight: 600; font-size: 13px; margin-top: 4px; }
