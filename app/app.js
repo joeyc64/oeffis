@@ -27,6 +27,9 @@
     state.time = min;
   }
 
+  // "heute"/"morgen" nur, wenn das stimmt; sonst neutral
+  const dayWord = () => (state.day === 0 ? "heute" : state.day === 1 ? "morgen" : "an diesem Tag");
+
   function dayLabel(i) {
     if (i === 0) return "Heute";
     if (i === 1) return "Morgen";
@@ -50,6 +53,15 @@
     sel.value = String(state.day);
     $("m-dep").classList.toggle("on", !state.arrive);
     $("m-arr").classList.toggle("on", state.arrive);
+    renderReset();
+  }
+
+  // "↺ Zuruecksetzen" nur zeigen, wenn etwas von der Grundeinstellung abweicht
+  // (Von Zuhause, Heute, Jetzt, Abfahrt ab, Startseite, leere Suche)
+  function renderReset() {
+    const isDefault = state.dir === "out" && isNow() && !state.other && !state.picking
+      && $("view-result").hidden && !$("q").value;
+    $("reset").hidden = isDefault;
   }
 
   function whenChanged() {
@@ -114,13 +126,14 @@
     state.picking = false;
     renderTiles();
     $("view-pick").hidden = true; $("view-result").hidden = false;
+    renderReset();
   }
 
   function renderTiles() {
     const pk = state.picking;
     $("pick-hint").textContent = pk
       ? (state.dir === "out" ? `Start wählen für → ${state.dest.label}` : `Ziel wählen ab ${state.dest.label}`)
-      : state.dir === "out" ? "Wohin geht's?" : "Wo seid ihr gerade?";
+      : state.dir === "out" ? "Wohin geht's?" : "Von wo geht's los?";
     $("pick-cancel").hidden = !pk;
     const tiles = [];
     if (pk) tiles.push(`<button class="tile home" data-home="1">🏠 ${esc(HOME.label)}</button>`);
@@ -136,6 +149,7 @@
       else if (b.dataset.fav) choose(favDest(favs()[Number(b.dataset.fav)]));
       else choose(CONFIG.destinations.find((d) => d.id === b.dataset.id));
     };
+    renderReset();
   }
 
   function locate() {
@@ -204,6 +218,7 @@
     const q = $("q").value;
     const active = q.trim().length > 0 && router;
     $("sugg").hidden = !active; $("pick-tiles").hidden = !!active;
+    renderReset();
     clearTimeout(poiTimer);
     if (!active) return;
     const hits = router.searchStops(q, 5);
@@ -245,7 +260,7 @@
   function taktTxt(t) {
     if (!t) return "–";
     if (t.med == null) return t.n === 1 ? "1 Fahrt" : `${t.n} Fahrten`;
-    return t.lo === t.hi ? `alle ${t.med}′` : `alle ${t.lo}–${t.hi}′`;
+    return t.lo === t.hi ? `alle ${t.med}` : `alle ${t.lo}–${t.hi}`;  // Einheit steht unter der Tabelle
   }
 
   function closeLinePop() {
@@ -274,8 +289,8 @@
         <span>ab <b>${esc(s.from)}</b><br>Richtung ${esc(s.headsign)}</span>
         <button class="lp-x" aria-label="Schließen">✕</button></div>
       <table><thead><tr><th></th>${D.map((d) => `<th>${d.label}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>
-      ${f.next.length ? `<p class="lp-next">Nach dieser: ${f.next.map(fmt).join(", ")}</p>` : `<p class="lp-next">Letzte Fahrt an diesem Tag</p>`}
-      <p class="lp-note">Typischer Tag laut Fahrplan; Ferien und Feiertage können abweichen.</p>`;
+      ${f.next.length ? `<p class="lp-next">Nach dieser: ${f.next.map(fmt).join(", ")}</p>` : `<p class="lp-next">Letzte Fahrt ${dayWord()}</p>`}
+      <p class="lp-note">Takt in Minuten. Typischer Tag laut Fahrplan; Ferien und Feiertage können abweichen.</p>`;
     document.body.appendChild(pop);
     // unter dem Symbol, sonst darueber; immer im sichtbaren Bereich
     const r = el.getBoundingClientRect(), h = pop.offsetHeight, w = pop.offsetWidth, vw = window.innerWidth, vh = window.innerHeight;
@@ -289,7 +304,7 @@
     const out = [];
     j.legs.forEach((l, i) => {
       if (l.type === "ride") out.push(badge(l));
-      else if (l.min >= 8) out.push(`<span class="walkb">🚶${l.min}</span>`);
+      else if (l.min >= 8) out.push(`<span class="walkb">🚶 ${l.min} Min.</span>`);
     });
     return out.join('<span class="arrow">›</span>');
   }
@@ -301,14 +316,14 @@
     if (d > 240 || d < -30) return "";
     if (d < -1) return `<span class="rel past">verpasst</span>`;
     if (d <= 0) return `<span class="rel gone">jetzt los!</span>`;
-    if (d >= 60) return `<span class="rel">in ${Math.floor(d / 60)} Std ${d % 60} Min.</span>`;
+    if (d >= 60) return `<span class="rel">in ${Math.floor(d / 60)} Std. ${d % 60} Min.</span>`;
     return `<span class="rel">in ${d} Min.</span>`;
   }
 
   // dezente Zeile: Takt + naechste Abfahrten derselben Linie (falls man sie verpasst)
   function takt(l) {
     const f = router.followUps(state.when, l);
-    if (!f.next.length) return `<small class="takt">letzte Fahrt dieser Linie heute</small>`;
+    if (!f.next.length) return `<small class="takt">letzte Fahrt dieser Linie ${dayWord()}</small>`;
     const every = f.every ? `alle ${f.every} Min.` : "";
     return `<small class="takt">↻ ${[every, "danach " + f.next.map(fmt).join(", ")].filter(Boolean).join(" · ")}</small>`;
   }
@@ -346,7 +361,7 @@
     const E = ends(), a = E.from, d = E.to;
     let from = prev && !UNDER.has(prev.mode) ? { pt: prev.alight, what: `vom Ausstieg ${prev.line}` } : null;
     if (!prev && a && a.place)
-      from = { pt: { lat: a.lat, lon: a.lon }, what: a.gps ? "von deinem Standort" : `von ${esc(a.label)}` };
+      from = { pt: { lat: a.lat, lon: a.lon }, what: a.gps ? "vom Standort" : `von ${esc(a.label)}` };
     if (from) {
       const e = router.exitFor(l.board, from.pt);
       const st = e && streetTxt(e.street, l.from);
@@ -375,7 +390,7 @@
   function tightHint(x, l) {
     if (!x || !x.risky) return "";
     const nxt = router.followUps(state.when, l).next[0];
-    return `<small class="warn">⚠ Knapper Umstieg: ${x.wait} Min. nach ${MODE_NAME[x.fromMode] || "Fahrt"} (sicher wären ${x.need})` +
+    return `<small class="warn">⚠ Knapper Umstieg: ${x.wait} Min. nach ${MODE_NAME[x.fromMode] || "Fahrt"} (sicher wären ${x.need} Min.)` +
       (nxt != null ? ` – sonst ${fmt(nxt)}` : "") + `</small>`;
   }
 
@@ -448,7 +463,7 @@
       if (!(d.stop || d.place)) return "";
       const extra = d.stops.filter((s) => s.name !== d.stop);
       if (!extra.length) return "";
-      const list = (d.place ? d.stops.slice(0, 6) : extra).map((s) => `${s.name} (${s.walk}′)`).join(", ");
+      const list = (d.place ? d.stops.slice(0, 6) : extra).map((s) => `${s.name} (${s.walk} Min.)`).join(", ");
       return (d.place ? `Haltestellen bei ${d.label}: ` : `${d.label} inkl. Nachbarhaltestellen: `) + list;
     };
     const near = [E.from, E.to].map(nearTxt).filter(Boolean);
@@ -463,16 +478,17 @@
     $("dir-back").classList.toggle("on", !state.other && state.dir === "back");
     $("end-edit").onclick = startPicking;
     $("end-swap").onclick = () => { setDir(state.dir === "out" ? "back" : "out", true); };
+    const ctx = nowParts();
+    state.when = ctx.date;
+    $("view-pick").hidden = true; $("view-result").hidden = false;
+    renderReset();
+    $("res-title").textContent = `${E.from.label} → ${E.to.label}`;
+    const dayTxt = ctx.date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
+    $("res-sub").textContent = `${ctx.arrive ? "Ankunft bis " + fmt(ctx.t) : ctx.isNow ? "Jetzt" : "Abfahrt ab " + fmt(ctx.t)}, ${dayTxt}`;
     if ([E.from, E.to].some((d) => d.place && !d.stops.length)) {
       $("res-best").innerHTML = `<div class="card">Keine Haltestelle in der Nähe gefunden.</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
-    const ctx = nowParts();
-    state.when = ctx.date;
-    $("view-pick").hidden = true; $("view-result").hidden = false;
-    $("res-title").textContent = E.from.home ? `→ ${E.to.label}` : E.to.home ? `${E.from.label} → Zuhause` : `${E.from.label} → ${E.to.label}`;
-    const dayTxt = ctx.date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
-    $("res-sub").textContent = `${ctx.arrive ? "Ankunft bis " + fmt(ctx.t) : ctx.isNow ? "Jetzt" : "Abfahrt ab " + fmt(ctx.t)}, ${dayTxt}`;
     if (!router.coversDate(ctx.date)) {
       $("res-best").innerHTML = `<div class="card">Für dieses Datum ist kein Fahrplan geladen.</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
@@ -605,10 +621,21 @@
     state.picking = false; state.other = null;
     $("dir-out").classList.toggle("on", state.dir === "out");
     $("dir-back").classList.toggle("on", state.dir === "back");
-    renderTiles();
     $("view-result").hidden = true; $("view-pick").hidden = false; window.scrollTo(0, 0);
+    renderTiles();
   };
   const resetNow = () => { state.day = 0; state.time = null; state.arrive = false; };
+  // alles auf Grundeinstellung: Von Zuhause, Heute, Jetzt, Abfahrt ab, Startseite (Favoriten bleiben)
+  $("reset").onclick = () => {
+    closeLinePop();
+    state.picking = false; state.other = null;
+    resetNow();
+    $("q").value = ""; $("q").blur(); renderSugg();
+    $("view-result").hidden = true; $("view-pick").hidden = false;
+    setDir("out");
+    renderWhen();
+    window.scrollTo(0, 0);
+  };
   $("when-now").onclick = () => { resetNow(); whenChanged(); };
   $("when-30").onclick = () => { state.day = 0; setTime(nowMin() + 30); whenChanged(); };
   $("when-60").onclick = () => { state.day = 0; setTime(nowMin() + 60); whenChanged(); };
