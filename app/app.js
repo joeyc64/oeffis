@@ -528,6 +528,7 @@
     $("res-title").textContent = `${E.from.label} → ${E.to.label}`;
     const dayTxt = ctx.date.toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" });
     $("res-sub").textContent = `${ctx.arrive ? "Ankunft bis " + fmt(ctx.t) : ctx.isNow ? "Jetzt" : "Abfahrt ab " + fmt(ctx.t)}, ${dayTxt}`;
+    state.last = null; renderMoreBtns();
     if ([E.from, E.to].some((d) => d.place && !d.stops.length)) {
       $("res-best").innerHTML = `<div class="card">Keine Haltestelle in der Nähe gefunden.</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
@@ -546,11 +547,11 @@
       // nur Verbindungen, die man noch erreichen kann
       opts = planner.arriveBy(q).filter((j) => fromNow(j, ctx) >= -1);
       rec = planner.recommendArrive(opts);
-      more = opts.filter((j) => j !== rec).slice(-8);
+      more = opts.filter((j) => j !== rec).slice(-PAGE);
     } else {
       opts = planner.options({ ...q, window: 60 });
       rec = planner.recommend(opts, ctx.t);
-      more = opts.filter((j) => j !== rec).slice(0, 8);
+      more = opts.filter((j) => j !== rec).slice(0, PAGE);
     }
     if (!rec) {
       $("res-best").innerHTML = `<div class="card">${ctx.arrive
@@ -558,12 +559,55 @@
         : "In der nächsten Stunde keine Verbindung gefunden."}</div>`;
       $("res-more").innerHTML = ""; $("res-more-h").hidden = true; return;
     }
-    state.last = { ctx, q, dest, ends: E, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000) };
+    // noch nicht gezeigte Verbindungen fuer "Spaetere/Fruehere Verbindungen"
+    const rest = opts.filter((j) => j !== rec && !more.includes(j));
+    state.last = { ctx, q, dest, ends: E, rec, shown: [rec, ...more], now: Math.round((Date.now() - ctx.date.getTime()) / 60000),
+                   rest, nextT: ctx.t + 60 };
     legReg = []; closeLinePop();
     $("res-best").innerHTML = card(rec, ctx, true, 0);
     $("res-more-h").hidden = !more.length;
     $("res-more").innerHTML = more.map((j, i) => card(j, ctx, false, i + 1)).join("");
+    renderMoreBtns();
     window.scrollTo(0, 0);
+  }
+
+  // ---- Spaetere (bzw. bei "Ankunft bis" fruehere) Verbindungen nachladen ----
+  const PAGE = 8;
+  const MAX_LATER = 180;   // so weit (Min. nach der gewaehlten Zeit) wird hoechstens weitergesucht
+  const canSearchOn = (L) => !L.ctx.arrive && L.nextT < L.ctx.t + MAX_LATER && L.nextT < 1440 + 240;
+  function renderMoreBtns() {
+    const L = state.last;
+    $("more-later").hidden = !L || L.ctx.arrive || (!L.rest.length && !canSearchOn(L));
+    $("more-earlier").hidden = !L || !L.ctx.arrive || !L.rest.length;
+  }
+  function addCards(list, atTop) {
+    const L = state.last;
+    const html = list.map((j) => { L.shown.push(j); return card(j, L.ctx, false, L.shown.length - 1); }).join("");
+    $("res-more").insertAdjacentHTML(atTop ? "afterbegin" : "beforeend", html);
+    $("res-more-h").hidden = false;
+  }
+  function showLater() {
+    const L = state.last;
+    if (!L) return;
+    // weitersuchen, bis eine Seite voll ist oder die Grenze erreicht ist
+    while (L.rest.length < PAGE && canSearchOn(L)) {
+      const seen = new Set(L.shown.map((j) => j.key));
+      const lastLeave = Math.max(...L.shown.map((j) => j.leave));
+      const found = planner.options({ ...L.q, t: L.nextT, window: 60 })
+        .filter((j) => !seen.has(j.key) && j.leave > lastLeave && !L.rest.some((r) => r.key === j.key));
+      L.rest.push(...found);
+      L.nextT += 60;
+    }
+    addCards(L.rest.splice(0, PAGE), false);
+    renderMoreBtns();
+    if (!L.rest.length && !canSearchOn(L) && $("more-later").hidden)
+      $("res-more").insertAdjacentHTML("beforeend", `<p class="more-end">Keine weiteren Verbindungen in den nächsten ${MAX_LATER / 60} Stunden.</p>`);
+  }
+  function showEarlier() {
+    const L = state.last;
+    if (!L) return;
+    addCards(L.rest.splice(-PAGE), true);   // als Block oben einfuegen, nach Abfahrt sortiert
+    renderMoreBtns();
   }
 
   // ---- Versteckt: lange auf eine Verbindung druecken -> Testfall zum Weitergeben ----
@@ -655,6 +699,8 @@
   }
 
 
+  $("more-later").onclick = showLater;
+  $("more-earlier").onclick = showEarlier;
   $("dir-out").onclick = () => setDir("out");
   $("dir-back").onclick = () => setDir("back");
   $("pick-cancel").onclick = cancelPicking;

@@ -158,3 +158,9 @@ details summary::-webkit-details-marker { display: none; }
 .end-swap { border: 1px solid var(--line); background: var(--card); color: var(--accent); font-size: 16px; line-height: 1;
   border-radius: 999px; padding: 5px 10px; cursor: pointer; }
 .tile.home { font-weight: 650; }
+
+/* Spaetere/Fruehere Verbindungen */
+.more-btn { display: block; width: 100%; margin: 4px 0 10px; padding: 11px 16px; border-radius: 12px;
+  border: 1px dashed var(--accent); background: transparent; color: var(--accent); font-weight: 650; font-size: 15px; }
+.more-btn:active { transform: scale(.98); }
+.more-end { color: var(--muted); font-size: 13px; text-align: center; margin: 6px 0 10px; }
