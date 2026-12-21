@@ -64,7 +64,9 @@ const CONFIG = {
     { rule: "abendsKeinBus" },             // spaetabends kein Bus, wenn es eine Alternative gibt
     { rule: "sbahnNurNotfalls" },          // S-Bahn/Regionalzug nur, wenn es nicht anders geht
     { rule: "keinLangerFussweg", limit: 15, tolerance: 3 }, // Gehzeit ueber 15 Min. (gesamt) ist ein Nachteil
-    { rule: "wenigerUmstiege" },
+    // weniger Umstiege gewinnt nur, wenn hoechstens 5 Min. spaeter am Ziel;
+    // ist die Verbindung mit Umstieg mehr als 5 Min. schneller, lohnt sich der Umstieg
+    { rule: "wenigerUmstiege", maxLater: 5 },
     { rule: "wenigerGehen", tolerance: 2 },// 2 Min. Unterschied gelten als gleich
     { rule: "bessereUmstiege" },           // ohne Laufweg, sicherer Anschluss, kurz im Freien warten
     { rule: "fruehesteAnkunft" },          // bei Gleichstand: spaeter losgehen

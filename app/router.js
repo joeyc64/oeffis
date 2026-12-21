@@ -594,7 +594,14 @@ class Planner {
         case "abendsKeinBus": keep((j) => j.f.busLate); break;
         case "sbahnNurNotfalls": keep((j) => j.f.sbahn); break;
         case "keinLangerFussweg": keep((j) => Math.max(0, j.f.walk - st.limit), st.tolerance || 0); break;
-        case "wenigerUmstiege": keep((j) => j.f.transfers); break;
+        case "wenigerUmstiege":
+          if (st.maxLater == null) { keep((j) => j.f.transfers); break; }
+          // Ein Umstieg mehr muss sich lohnen: eine Verbindung mit weniger Umstiegen verdraengt eine andere,
+          // wenn sie hoechstens maxLater Min. spaeter ankommt (bei "Ankunft bis": frueher losgeht).
+          // Zu lange Fusswege regelt die Stufe keinLangerFussweg.
+          c = c.filter((j) => !c.some((k) => k.f.transfers < j.f.transfers
+            && (arriveMode ? k.leave >= j.leave - st.maxLater : k.arrive <= j.arrive + st.maxLater)));
+          break;
         case "wenigerGehen": keep((j) => j.f.walk, st.tolerance || 0); break;
         case "bessereUmstiege":
           keep((j) => j.f.xferWalk); keep((j) => j.f.risky); keep((j) => j.f.outdoor, R.outdoorWaitTolerance); break;

@@ -46,6 +46,6 @@ Fr 09:00 → Haus der Kunst (Ankunft bis)
 Fall So 27.12. 15:00 Zuhause → Kuchentratsch  [Kuchentratsch (Theresienhöhe 30): 64 → 62 statt U5 mit 17 Min. Fußweg]
   ★ los 15:01 an 15:53, 1× um, Geh 7'  64 15:06 Moselstraße→Ostbahnhof | 62 15:21 Ostbahnhof→Hans-Fischer-Straße
     → 10 Min. weniger zu Fuß, sicherer Anschluss · 13 Min. später als die schnellste
-Fall Sa 19.12. 15:46 Werksviertel → Münchner Freiheit  [Werksviertel → Münchner Freiheit: zu Fuß zum Ostbahnhof, dann 54 (nicht 190 und zurück)]
-  ★ los 15:55 an 16:21, 0× um, Geh 5'  54 16:00 Ostbahnhof→Münchner Freiheit
-    → ohne Umstieg · 12 Min. später als die schnellste
+Fall Di 12.01. 15:00 Zuhause → Hauptbahnhof (U, Tram)  [Hauptbahnhof: 64 → U-Bahn (5 Min. zu Fuß) statt Tram 21 ohne Umstieg (38 Min., 15 Min. zu Fuß)]
+  ★ los 15:02 an 15:30, 1× um, Geh 5'  64 15:07 Moselstraße→Ostbahnhof | U5 15:23 Ostbahnhof→Hauptbahnhof (U, Tram)
+    → sicherer Anschluss · 2 Min. später als die schnellste
