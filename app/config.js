@@ -16,17 +16,19 @@ const CONFIG = {
 
   // Ziele: Haltestellen in der Naehe und Fussweg von dort
   destinations: [
+    // Reihenfolge = Kacheln, je zwei nebeneinander: Zentrum, Tore, Kultur, Osten, Westen
+    { id: "marien", label: "Marienplatz", stops: [{ name: "Marienplatz", walk: 0 }] },
     { id: "odeon", label: "Odeonsplatz", stops: [{ name: "Odeonsplatz", walk: 0 }] },
-    { id: "hdk", label: "Haus der Kunst", stops: [
-      { name: "Nationalmuseum/Haus der Kunst", walk: 2 },
-      { name: "Odeonsplatz", walk: 8 },
-      { name: "Lehel", walk: 9 } ] },
+    { id: "sendling", label: "Sendlinger Tor", stops: [{ name: "Sendlinger Tor", walk: 0 }] },
+    { id: "isartor", label: "Isartor", stops: [{ name: "Isartor", walk: 0 }] },
     { id: "oper", label: "Oper / Maximilianstr.", stops: [
       { name: "Nationaltheater", walk: 2 },
       { name: "Odeonsplatz", walk: 6 },
       { name: "Marienplatz", walk: 6 } ] },
-    { id: "isartor", label: "Isartor", stops: [{ name: "Isartor", walk: 0 }] },
-    { id: "sendling", label: "Sendlinger Tor", stops: [{ name: "Sendlinger Tor", walk: 0 }] },
+    { id: "hdk", label: "Haus der Kunst", stops: [
+      { name: "Nationalmuseum/Haus der Kunst", walk: 2 },
+      { name: "Odeonsplatz", walk: 8 },
+      { name: "Lehel", walk: 9 } ] },
     { id: "ost", label: "Ostbahnhof", stops: [
       { name: "Ostbahnhof", walk: 0 },
       { name: "Ostbahnhof Friedenstraße", walk: 3 } ] },
