@@ -459,16 +459,18 @@
     renderStar(dest);
     const E = ends();
     // Nachbarhaltestellen von Start und Ziel (ausser Zuhause und festen Zielen)
+    // kurz: "Viktualienmarkt: auch Haltestellen bis 7 Min. zu Fuß", die Liste zum Aufklappen
     const nearTxt = (d) => {
       if (!(d.stop || d.place)) return "";
-      const extra = d.stops.filter((s) => s.name !== d.stop);
-      if (!extra.length) return "";
-      const list = (d.place ? d.stops.slice(0, 6) : extra).map((s) => `${s.name} (${s.walk} Min.)`).join(", ");
-      return (d.place ? `Haltestellen bei ${d.label}: ` : `${d.label} inkl. Nachbarhaltestellen: `) + list;
+      const list = d.place ? d.stops : d.stops.filter((s) => s.name !== d.stop);
+      if (!list.length) return "";
+      const max = Math.max(...list.map((s) => s.walk));
+      return `<details><summary>${esc(d.label)}: ${d.place ? "" : "auch "}Haltestellen bis ${max} Min. zu Fuß</summary>` +
+        `<ul>${list.map((s) => `<li>${esc(s.name)} <span>${s.walk} Min.</span></li>`).join("")}</ul></details>`;
     };
     const near = [E.from, E.to].map(nearTxt).filter(Boolean);
     $("res-near").hidden = !near.length;
-    $("res-near").textContent = near.join(" · ");
+    $("res-near").innerHTML = near.join("");
     // "Von: Zuhause ✎" bzw. "Nach: Zuhause ✎" und Tauschen
     const other = state.dir === "out" ? E.from : E.to;
     $("res-ends").innerHTML = `${state.dir === "out" ? "Von" : "Nach"}: <button id="end-edit" class="end-edit">${esc(other.label)} ✎</button>` +
